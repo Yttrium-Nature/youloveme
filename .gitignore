@@ -15,3 +15,7 @@ node_modules/
 images/*
 !images/.gitkeep
 !images/manifest.example.json
+
+# 本作自带的四张照片要跟着走
+!images/manifest.json
+!images/p*.jpg
