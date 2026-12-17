@@ -950,3 +950,30 @@ body.stage-ready #sign { opacity: 1; }
 }
 
 
+
+/* --- 背景音乐的开关，安静地待在右上角 --- */
+.sound-btn {
+    position: fixed;
+    top: 14px;
+    right: 14px;
+    z-index: 260;
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    opacity: .42;
+    transition: opacity .25s ease, transform .25s ease;
+}
+.sound-btn img {
+    width: 26px;
+    height: 26px;
+    filter: drop-shadow(0 0 8px rgba(255, 208, 140, .55));
+}
+.sound-btn:hover { opacity: .95; transform: scale(1.08); }
+.sound-btn.sound-off { opacity: .3; }
+.sound-btn.sound-off img { filter: none; }
+

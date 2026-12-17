@@ -13,6 +13,7 @@ import { initDemo, isDemoMode, updateDemo } from './demo.js';
 import { particleSystem } from './particle.js';
 import { initGate } from './gate.js';
 import { startQuest } from './quest.js';
+import { initAudio } from './audio.js';
 
 function boot() {
     const tier = applyQuality();
@@ -96,5 +97,7 @@ function updateRotation(dt) {
 // 密码门放行后先走关卡，走到最后一关才把树交出来
 window.addEventListener('stage:ready', startQuest, { once: true });
 
+initAudio();
 initGate();
 boot();
+
