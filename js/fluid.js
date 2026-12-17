@@ -107,7 +107,7 @@ export async function startFluid(root, onDone) {
 
     if (url) {
         const img = document.createElement('img');
-        img.className = 'q-canvas q-freeze';
+        img.className = 'q-canvas q-fluid q-freeze';
         img.src = url;
         root.appendChild(img);
         window.__fluidBackdrop = url;
