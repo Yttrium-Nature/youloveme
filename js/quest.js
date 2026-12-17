@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { startPiggy } from './piggy.js';
 import { startFluid } from './fluid.js';
-import { startHandTracking } from './hands.js';
+import { startHandTracking, preloadHands } from './hands.js';
 
 const TW = './assets/twemoji/';
 const art = (n) => `${TW}${n}.svg`;
@@ -578,7 +578,9 @@ async function run() {
 }
 
 export function startQuest() {
+    preloadHands();
     run();
 }
+
 
 

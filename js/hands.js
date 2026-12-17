@@ -22,11 +22,17 @@ async function ensureRecognizer() {
     loading = (async () => {
         try {
             const fileset = await FilesetResolver.forVisionTasks(WASM);
-            recognizer = await GestureRecognizer.createFromOptions(fileset, {
+            const opts = {
                 baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' },
                 runningMode: 'VIDEO',
                 numHands: 1,
-            });
+            };
+            try {
+                recognizer = await GestureRecognizer.createFromOptions(fileset, opts);
+            } catch (err) {
+                opts.baseOptions.delegate = 'CPU';
+                recognizer = await GestureRecognizer.createFromOptions(fileset, opts);
+            }
             return recognizer;
         } catch (err) {
             console.warn('[hands] 手势模型没起来，退回触摸', err);
@@ -35,6 +41,11 @@ async function ensureRecognizer() {
     })();
 
     return loading;
+}
+
+/** 提前把模型下下来，等真的要用的时候就不用干等了。 */
+export function preloadHands() {
+    ensureRecognizer();
 }
 
 function loop(video, onFrame, state) {
