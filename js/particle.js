@@ -122,7 +122,7 @@ export class Particle {
             }
         }
 
-        if (isFocused) this.mesh.lookAt(camera.position);
+        if (isFocused || this.type === 'PHOTO') this.mesh.lookAt(camera.position);
 
         this.mesh.scale.lerp(_tmpScale.setScalar(this.targetScale(mode, isFocused)), damp(4, dt));
 
