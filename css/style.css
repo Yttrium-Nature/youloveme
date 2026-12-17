@@ -614,3 +614,37 @@ body.stage-ready #sign { opacity: 1; }
 
     #sign { bottom: 12px; font-size: 9px; letter-spacing: 4px; }
 }
+
+/* ---- 关卡层（覆盖在树上，逐关推进） ---- */
+#quest {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    pointer-events: none;
+}
+#quest.active { pointer-events: auto; }
+
+.q-stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 1;
+    transition: opacity .6s ease;
+}
+.q-stage.q-out { opacity: 0; }
+
+.q-night {
+    background:
+        radial-gradient(120% 85% at 50% -10%, #1b3b6b 0%, #0d1c38 42%, #050d1a 100%);
+}
+
+.q-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+    display: block;
+    transition: opacity .5s ease;
+    touch-action: none;
+}
+.q-canvas.q-fade { opacity: 0; }

@@ -40,8 +40,8 @@ export const CONFIG = {
     },
 
     photos: {
-        maxCount: 0,             // 本作不挂照片，装饰全部由树本身承担
-        loops: 3,                // 照片沿树身螺旋绕几圈
+        maxCount: 4,             // 树上挂四张照片
+        loops: 2,                // 照片沿树身螺旋绕两圈
         placeholderCount: 0,     // 一张照片都加载不到时挂几张占位图
     },
 

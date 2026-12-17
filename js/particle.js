@@ -138,7 +138,7 @@ export class Particle {
             if (mode === 'TREE') return 0;
             return this.baseScale * (0.8 + 0.4 * Math.sin(clock.elapsedTime * 4 + this.mesh.id));
         }
-        if (mode === 'SCATTER' && this.type === 'PHOTO') return this.baseScale * 2.5;
+        if (mode === 'SCATTER' && this.type === 'PHOTO') return this.baseScale * 1.4;
         if (mode === 'FOCUS') return isFocused ? 4.5 : this.baseScale * 0.8;
         return this.baseScale;
     }

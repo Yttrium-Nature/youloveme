@@ -12,6 +12,7 @@ import { initUI, hideLoader, setStatus } from './ui.js';
 import { initDemo, isDemoMode, updateDemo } from './demo.js';
 import { particleSystem } from './particle.js';
 import { initGate } from './gate.js';
+import { startQuest } from './quest.js';
 
 function boot() {
     const tier = applyQuality();
@@ -91,6 +92,9 @@ function updateRotation(dt) {
     mainGroup.rotation.y = STATE.rotation.y;
     mainGroup.rotation.x = STATE.rotation.x;
 }
+
+// 密码门放行后先走关卡，走到最后一关才把树交出来
+window.addEventListener('stage:ready', startQuest, { once: true });
 
 initGate();
 boot();
