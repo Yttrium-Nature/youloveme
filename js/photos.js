@@ -152,7 +152,7 @@ export function updatePhotoLayout() {
         const normalizedH = (y + fullH / 2) / fullH;
 
         // 比树身半径再外扩一点，让照片浮在装饰物外面又不至于飘走
-        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH), 1.0) + 1.4;
+        const r = Math.max(CONFIG.particles.treeRadius * (1.0 - normalizedH), 1.0) + 4.0;
         const angle = normalizedH * Math.PI * 2 * CONFIG.photos.loops + i * GOLDEN_ANGLE;
 
         p.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
