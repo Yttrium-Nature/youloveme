@@ -5,6 +5,7 @@
  * 每一关自己建容器、自己清理，串在这里只负责顺序和过渡。
  */
 import { startPiggy } from './piggy.js';
+import { startFluid } from './fluid.js';
 
 let root = null;
 let running = false;
@@ -43,14 +44,27 @@ async function piggyStage() {
     await new Promise((r) => setTimeout(r, 620));
 }
 
-async function run() {
-    if (running) return;
+/** 第二关：星空流体，随手划，五秒后定格成一张能带走的背景。 */
+async function fluidStage() {
+    const el = await makeStage('q-night q-fluidstage');
+    await new Promise((resolve) => {
+        startFluid(el, resolve).catch((err) => {
+            console.warn('[quest] 流体关卡失败，跳过', err);
+            resolve();
+        });
+    });
+    closeStage(el);
+    await new Promise((r) => setTimeout(r, 620));
+}
+
+async function run() {    if (running) return;
     running = true;
 
     ensureRoot().classList.add('active');
 
     try {
         await piggyStage();
+        await fluidStage();
     } catch (err) {
         console.warn('[quest] 关卡异常，直接进入树', err);
     }

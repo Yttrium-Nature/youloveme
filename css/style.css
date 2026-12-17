@@ -648,3 +648,16 @@ body.stage-ready #sign { opacity: 1; }
     touch-action: none;
 }
 .q-canvas.q-fade { opacity: 0; }
+
+/* 流体关卡：定格帧盖在原画布上，顺手把 img 撑满 */
+.q-fluidstage { background: #03060f; }
+.q-fluid, .q-freeze {
+    object-fit: cover;
+    background: #03060f;
+}
+.q-freeze { transition: opacity .7s ease; }
+
+/* 把流体的彩虹旋涡压到星空那一档色温里 */
+.q-fluid {
+    filter: sepia(1) hue-rotate(172deg) saturate(2.4) brightness(0.85) contrast(1.08);
+}
