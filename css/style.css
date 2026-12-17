@@ -927,3 +927,10 @@ body.stage-ready #sign { opacity: 1; }
 
 /* 摄像头预览框在这一版没有用到，先撤掉 */
 #webcam-wrapper { display: none !important; }
+
+/* 切场用的幕布：把「树突然满血出现」这种跳变挡在里面 */
+.q-veil {
+    background: #050a14;
+    z-index: 45;
+    transition: opacity .6s ease;
+}

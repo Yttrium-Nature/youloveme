@@ -2,10 +2,13 @@
  * 关卡串联。
  *
  * 密码门放行后接管画面，一关接一关往下走，最后停在落款牌上。
- * 每一关自己建容器、自己清理；图形全部来自 Twemoji（CC-BY 4.0），没有手绘。
+ * 图形全部来自 Twemoji（CC-BY 4.0），手势来自 MediaPipe 官方 GestureRecognizer（Apache-2.0），
+ * 树本身来自 Timo8848/gesture-Christmas_tree-3d_with_photo（MIT）—— 没有一笔是手绘的。
  */
+import * as THREE from 'three';
 import { startPiggy } from './piggy.js';
 import { startFluid } from './fluid.js';
+import { startHandTracking } from './hands.js';
 
 const TW = './assets/twemoji/';
 const art = (n) => `${TW}${n}.svg`;
@@ -35,13 +38,10 @@ function closeStage(el) {
     setTimeout(() => el.remove(), 700);
 }
 
-/** 树的整组对象，拿不到就当没有（关卡自动降级成纯 UI）。 */
+/** 树整组；拿不到就当没有，关卡自动降级成纯 UI。 */
 async function treeGroup() {
     try {
         const mod = await import('./scene.js');
-        if (!mod.mainGroup) {
-            await wait(1200);
-        }
         return mod.mainGroup || null;
     } catch (err) {
         return null;
@@ -72,52 +72,59 @@ async function fluidStage() {
             resolve();
         });
     });
-    closeStage(el);
+
+    // 趁流体画面还在，先把树下回苗，再用一块不透明的幕布接住，
+    // 免得切场的时候把一整棵大树漏出来
+    const g = await treeGroup();
+    if (g) g.scale.setScalar(0.08);
+
+    const veil = await makeStage('q-veil');
+    el.remove();
+    await wait(380);
+    veil.classList.add('q-out');
     await wait(620);
+    veil.remove();
 }
 
-/* ---------------- 3. 浇水，让它长大 ---------------- */
+/* ---------------- 3. 浇水：五瓢各长一成，第六瓢直接长成 ---------------- */
+
+const GROW_STEPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 
 async function growStage() {
     const g = await treeGroup();
+    if (g) g.scale.setScalar(0.08);
+
     const el = await makeStage('q-clear q-grow', `
         <button class="q-drop" type="button" aria-label="浇水">
             <img src="${art('1f4a7')}" alt="">
         </button>
     `);
 
-    let step = 0;
-    const total = 6;
-    if (g) g.scale.setScalar(0.06);
-
     const btn = el.querySelector('.q-drop');
+    let clicks = 0;
 
     await new Promise((resolve) => {
         const water = (e) => {
             if (e) e.preventDefault();
-            if (step >= total) return;
-            step += 1;
-            const target = 0.06 + (step / total) * 0.94;
-            if (g) {
-                g.scale.setScalar(target);
-                clearTimeout(g.userData.growTimer);
-                g.userData.growTimer = setTimeout(() => {
-                    if (g) g.scale.setScalar(target);
-                }, 0);
+            if (clicks >= GROW_STEPS.length + 1) return;
+            clicks += 1;
+
+            if (clicks <= GROW_STEPS.length) {
+                // 一瓢一成
+                if (g) g.scale.setScalar(GROW_STEPS[clicks - 1]);
+            } else {
+                // 最后一瓢：直接窜成一棵完整的树
+                if (g) {
+                    g.scale.setScalar(1.24);
+                    setTimeout(() => { if (g) g.scale.setScalar(1.06); }, 240);
+                    setTimeout(() => { if (g) g.scale.setScalar(1); }, 430);
+                }
+                setTimeout(resolve, 1150);
             }
+
             btn.classList.remove('q-pop');
             void btn.offsetWidth;
             btn.classList.add('q-pop');
-
-            if (step >= total) {
-                // 最后一瓢水：猛地窜上去再回弹
-                if (g) {
-                    g.scale.setScalar(1.22);
-                    setTimeout(() => { if (g) g.scale.setScalar(1.04); }, 260);
-                    setTimeout(() => { if (g) g.scale.setScalar(1); }, 460);
-                }
-                setTimeout(resolve, 1100);
-            }
         };
 
         btn.addEventListener('click', water);
@@ -127,7 +134,7 @@ async function growStage() {
     });
 
     closeStage(el);
-    await wait(600);
+    await wait(620);
 }
 
 /* ---------------- 4. 挥手洒星 ---------------- */
@@ -137,7 +144,12 @@ async function starStage() {
 
     let spawned = 0;
     const need = 30;
-    let last = 0;
+    let finished = false;
+    let handAt = 0;
+    let stopHand = () => {};
+    let finish;
+
+    const done = new Promise((r) => { finish = r; });
 
     const spawn = (x, y) => {
         const img = document.createElement('img');
@@ -152,41 +164,54 @@ async function starStage() {
         img.style.setProperty('--rot', `${(Math.random() - 0.5) * 540}deg`);
         el.appendChild(img);
         setTimeout(() => img.remove(), 2800);
+
         spawned += 1;
+        if (!finished && spawned >= need) {
+            finished = true;
+            setTimeout(finish, 1100);
+        }
     };
 
-    await new Promise((resolve) => {
-        const onMove = (e) => {
-            const now = performance.now();
-            if (now - last < 55) return;
-            last = now;
-            spawn(e.clientX, e.clientY);
-            if (spawned >= need) {
-                el.removeEventListener('pointermove', onMove);
-                setTimeout(resolve, 1200);
+    // 摄像头：张开手掌对着镜头晃，星子跟着手落下来
+    startHandTracking((g, cx, cy) => {
+        if (!g) return;
+        if (g.name !== 'Open_Palm' && g.name !== 'ILove_You' && g.name !== 'Victory') return;
+        const now = performance.now();
+        if (now - handAt < 95) return;
+        handAt = now;
+        spawn(cx * window.innerWidth, cy * window.innerHeight);
+    }).then((stop) => { stopHand = stop; });
+
+    // 手指 / 鼠标也能划
+    let last = 0;
+    const onMove = (e) => {
+        const now = performance.now();
+        if (now - last < 55) return;
+        last = now;
+        spawn(e.clientX, e.clientY);
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerdown', onMove);
+
+    // 兜底：六秒还没洒够就自己补
+    setTimeout(() => {
+        if (finished) return;
+        const assist = setInterval(() => {
+            if (finished) {
+                clearInterval(assist);
+                return;
             }
-        };
-        el.addEventListener('pointermove', onMove);
-        el.addEventListener('pointerdown', (e) => spawn(e.clientX, e.clientY));
+            spawn(window.innerWidth * Math.random(), window.innerHeight * 0.22);
+        }, 90);
+    }, 6000);
 
-        // 兜底：六秒还没洒够就自己补，别把人钉在这一关
-        setTimeout(() => {
-            if (spawned >= need) return;
-            const assist = setInterval(() => {
-                spawn(window.innerWidth * Math.random(), window.innerHeight * 0.22);
-                if (spawned >= need) {
-                    clearInterval(assist);
-                    setTimeout(resolve, 900);
-                }
-            }, 90);
-        }, 6000);
-    });
-
+    await done;
+    stopHand();
     closeStage(el);
     await wait(560);
 }
 
-/* ---------------- 5. 比心，点灯 ---------------- */
+/* ---------------- 5. 比心点灯 ---------------- */
 
 async function heartStage() {
     const el = await makeStage('q-clear q-heart', `
@@ -195,44 +220,59 @@ async function heartStage() {
     `);
 
     const ring = el.querySelector('.q-ring');
-    const hold = 1500;
-    let startAt = 0;
+    const HOLD = 1500;
+    let touchAt = 0;
+    let gestureAt = 0;
+    let lit = false;
     let raf = 0;
-    let done = false;
+    let stopHand = () => {};
+
+    // 摄像头：比出「爱你」的手势（🤟）保持一秒半，树顶就亮
+    startHandTracking((g) => {
+        if (lit) return;
+        if (g && g.name === 'ILove_You') {
+            if (!gestureAt) gestureAt = performance.now();
+        } else {
+            gestureAt = 0;
+        }
+    }).then((stop) => { stopHand = stop; });
 
     await new Promise((resolve) => {
         const tick = () => {
-            if (!startAt) return;
-            const p = Math.min(1, (performance.now() - startAt) / hold);
+            const now = performance.now();
+            const pTouch = touchAt ? Math.min(1, (now - touchAt) / HOLD) : 0;
+            const pHand = gestureAt ? Math.min(1, (now - gestureAt) / HOLD) : 0;
+            const p = Math.max(pTouch, pHand);
             ring.style.setProperty('--p', p.toFixed(3));
-            if (p >= 1 && !done) {
-                done = true;
+
+            if (p >= 1 && !lit) {
+                lit = true;
                 el.classList.add('q-lit');
+                cancelAnimationFrame(raf);
                 setTimeout(resolve, 1600);
                 return;
             }
             raf = requestAnimationFrame(tick);
         };
-        const down = (e) => {
-            if (done) return;
+        raf = requestAnimationFrame(tick);
+
+        el.addEventListener('pointerdown', (e) => {
             e.preventDefault();
-            startAt = performance.now();
+            if (!touchAt) touchAt = performance.now();
             ring.classList.add('q-holding');
-            tick();
-        };
-        const up = () => {
-            if (done) return;
-            startAt = 0;
-            cancelAnimationFrame(raf);
+        });
+        const release = () => {
+            if (lit) return;
+            touchAt = 0;
             ring.classList.remove('q-holding');
             ring.style.setProperty('--p', '0');
         };
-        el.addEventListener('pointerdown', down);
-        el.addEventListener('pointerup', up);
-        el.addEventListener('pointercancel', up);
-        el.addEventListener('pointerleave', up);
+        el.addEventListener('pointerup', release);
+        el.addEventListener('pointercancel', release);
+        el.addEventListener('pointerleave', release);
     });
 
+    stopHand();
     closeStage(el);
     await wait(600);
 }
@@ -277,7 +317,6 @@ async function ornamentStage() {
                 dragging = false;
                 item.classList.remove('q-dragging');
 
-                // 落在树身上就挂住
                 const inTree = e.clientY < window.innerHeight * 0.72 && e.clientY > window.innerHeight * 0.12;
                 if (inTree) {
                     item.classList.add('q-hung');
@@ -305,7 +344,119 @@ async function ornamentStage() {
     await wait(600);
 }
 
-/* ---------------- 7. 许愿 ---------------- */
+/* ---------------- 7. 许愿：文字绕树 ---------------- */
+
+function textTexture(str) {
+    const size = 96;
+    const pad = 26;
+    const font = `700 ${size}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
+    const probe = document.createElement('canvas').getContext('2d');
+    probe.font = font;
+    const tw = Math.ceil(probe.measureText(str).width);
+
+    const c = document.createElement('canvas');
+    c.width = tw + pad * 2;
+    c.height = size + pad * 2;
+    const ctx = c.getContext('2d');
+    ctx.font = font;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(255, 190, 110, .95)';
+    ctx.shadowBlur = 20;
+    ctx.fillStyle = '#fff0c8';
+    ctx.fillText(str, c.width / 2, c.height / 2);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#fffbf2';
+    ctx.fillText(str, c.width / 2, c.height / 2);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return { tex, aspect: c.width / c.height };
+}
+
+/** 把一句话拆成两字一片，串成一条螺旋，从树底一路转到树顶消失。 */
+async function flyWish(text) {
+    const mod = await import('./scene.js');
+    const parent = mod.mainGroup;
+    if (!parent) {
+        await wait(1800);
+        return;
+    }
+
+    const chars = [...text];
+    const chunks = chars.slice(0, 16);
+
+    const H = 19;         // 螺旋从树根爬到树顶的高度
+    const R = 7.4;        // 树根处的盘旋半径
+    const TURNS = 1.6;    // 绕树一圈半
+    const SPEED = 6.6;    // 每秒爬升多少
+    const SPACING = 1.12; // 相邻两片之间沿螺旋隔开多远
+    const START_Y = -2.6;
+
+    const group = new THREE.Group();
+    const bits = [];
+
+    chunks.forEach((chunk, i) => {
+        const { tex, aspect } = textTexture(chunk);
+        const mat = new THREE.SpriteMaterial({
+            map: tex,
+            transparent: true,
+            depthWrite: false,
+            depthTest: false,
+            blending: THREE.AdditiveBlending,
+        });
+        const sp = new THREE.Sprite(mat);
+        const h = 2.05;
+        sp.scale.set(h * aspect, h, 1);
+        group.add(sp);
+        bits.push({ sp, tex, mat, offset: i * SPACING });
+    });
+
+    parent.add(group);
+
+    const t0 = performance.now();
+    // 整串像一条会爬树的珠帘，一起往上走，前一个字先到树顶消失
+    const top = H + 0.6;
+
+    await new Promise((resolve) => {
+        const step = () => {
+            const elapsed = (performance.now() - t0) / 1000;
+            let allDone = true;
+
+            for (const b of bits) {
+                const y = START_Y - b.offset + elapsed * SPEED;
+                if (y > top) {
+                    b.mat.opacity = 0;
+                    continue;
+                }
+                allDone = false;
+
+                const u = Math.max(0, Math.min(1, y / H));
+                const angle = u * TURNS * Math.PI * 2;
+                const r = R * (1 - u * 0.76) + 1.4;
+                b.sp.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+
+                let op = Math.min(1, (y - START_Y + 0.4) / 2.2);
+                if (y > H - 3) op = Math.min(op, Math.max(0, (top - y) / 3.6));
+                b.mat.opacity = Math.max(0, op);
+            }
+
+            if (allDone || elapsed > 18) {
+                resolve();
+                return;
+            }
+            requestAnimationFrame(step);
+        };
+        step();
+    });
+
+    parent.remove(group);
+    bits.forEach((b) => {
+        b.sp.material.dispose();
+        b.tex.dispose();
+    });
+}
 
 async function wishStage() {
     const el = await makeStage('q-clear q-wish', `
@@ -318,25 +469,22 @@ async function wishStage() {
     const form = el.querySelector('.q-wishform');
     const input = el.querySelector('input');
 
-    await new Promise((resolve) => {
+    const text = await new Promise((resolve) => {
         form.addEventListener('submit', (e) => {
             e.preventDefault();
-            const text = (input.value || '').trim();
-            if (!text) {
+            const v = (input.value || '').trim();
+            if (!v) {
                 input.focus();
                 return;
             }
             form.classList.add('q-wish-fly');
-
-            const star = document.createElement('div');
-            star.className = 'q-wishstar';
-            star.innerHTML = `<img src="${art('1f31f')}" alt=""><span>${text.replace(/[<>&]/g, '')}</span>`;
-            el.appendChild(star);
-
-            setTimeout(resolve, 2200);
+            resolve(v.replace(/[<>&]/g, ''));
         });
         setTimeout(() => input.focus(), 400);
     });
+
+    await wait(500);
+    await flyWish(text);
 
     closeStage(el);
     await wait(700);
@@ -384,14 +532,13 @@ async function giftStage() {
 /* ---------------- 9. 落款 ---------------- */
 
 async function signStage() {
-    // 树稍微收一点、往上让让，给牌子留出干净的落款区
     const g = await treeGroup();
     if (g) {
         g.scale.setScalar(0.84);
         g.position.y = 2.6;
     }
 
-    const el = await makeStage('q-clear q-signstage', `
+    await makeStage('q-clear q-signstage', `
         <div class="q-sign">
             <img class="q-smirk" src="${art('1f60f')}" alt="">
             <p class="q-line1">亲爱的Dr.</p>
@@ -399,9 +546,8 @@ async function signStage() {
             <time class="q-date">2026·12·25</time>
         </div>
     `);
-    // 落款牌常驻，不再收走
+
     ensureRoot().classList.add('q-final');
-    el.dataset.keep = '1';
 }
 
 /* ---------------- 主流程 ---------------- */
@@ -434,3 +580,5 @@ async function run() {
 export function startQuest() {
     run();
 }
+
+
