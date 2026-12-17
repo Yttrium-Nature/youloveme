@@ -661,3 +661,269 @@ body.stage-ready #sign { opacity: 1; }
 .q-fluid {
     filter: sepia(1) hue-rotate(172deg) saturate(2.4) brightness(0.85) contrast(1.08);
 }
+
+/* ================= 关卡：水 / 星 / 心 / 挂饰 / 愿 / 礼 / 落款 ================= */
+
+.q-clear { background: transparent; }
+
+/* --- 浇水 --- */
+.q-grow {
+    display: grid;
+    place-items: end center;
+    padding-bottom: 9vh;
+}
+.q-drop {
+    width: 92px;
+    height: 92px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, .26);
+    background: radial-gradient(circle at 34% 28%, rgba(180, 220, 255, .3), rgba(70, 110, 200, .1));
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    animation: dropBreath 2.8s ease-in-out infinite;
+    transition: transform .16s ease;
+}
+.q-drop img { width: 50px; height: 50px; display: block; }
+.q-drop.q-pop { animation: dropPop .5s ease; }
+@keyframes dropBreath {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-9px); }
+}
+@keyframes dropPop {
+    0% { transform: scale(1); }
+    35% { transform: scale(.84); }
+    70% { transform: scale(1.1); }
+    100% { transform: scale(1); }
+}
+
+/* --- 洒星 --- */
+.q-stars { cursor: crosshair; }
+.q-star {
+    position: absolute;
+    pointer-events: none;
+    filter: drop-shadow(0 0 9px rgba(255, 214, 120, .9));
+    animation: starFall 2.7s cubic-bezier(.22, .62, .34, 1) forwards;
+}
+@keyframes starFall {
+    0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(.45); opacity: 0; }
+    12% { opacity: 1; }
+    100% { transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rot)) scale(1); opacity: 0; }
+}
+
+/* --- 比心 --- */
+.q-heart { display: grid; place-items: center; }
+.q-ring {
+    --p: 0;
+    width: 170px;
+    height: 170px;
+    border-radius: 50%;
+    background: conic-gradient(#ff7aa8 calc(var(--p) * 360deg), rgba(255, 255, 255, .13) 0);
+    display: grid;
+    place-items: center;
+    opacity: .6;
+    transition: opacity .25s ease, transform .5s ease;
+}
+.q-ring::after {
+    content: '';
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    background: rgba(5, 9, 18, .88);
+}
+.q-ring.q-holding { opacity: 1; }
+.q-glow {
+    position: absolute;
+    left: 50%;
+    top: 17%;
+    width: 320px;
+    height: 320px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 214, 120, .5), rgba(255, 214, 120, 0) 68%);
+    opacity: 0;
+    transition: opacity 1s ease;
+    pointer-events: none;
+}
+.q-lit .q-glow {
+    animation: litPulse 2.6s ease-in-out infinite;
+    opacity: 1;
+}
+.q-lit .q-ring { opacity: 0; transform: scale(1.5); }
+@keyframes litPulse {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: .7; }
+    50% { transform: translate(-50%, -50%) scale(1.14); opacity: 1; }
+}
+
+/* --- 挂饰 --- */
+.q-tray {
+    position: absolute;
+    left: 50%;
+    bottom: 6vh;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 26px;
+    padding: 14px 26px;
+    border-radius: 999px;
+    background: rgba(6, 11, 22, .5);
+    border: 1px solid rgba(255, 255, 255, .1);
+    transition: opacity .5s ease;
+}
+.q-tray.q-tray-done { opacity: 0; pointer-events: none; }
+.q-orn-item {
+    width: 56px;
+    height: 56px;
+    cursor: grab;
+    touch-action: none;
+    transition: transform .18s ease, opacity .3s ease;
+}
+.q-orn-item:hover { transform: scale(1.12); }
+.q-orn-item.q-dragging {
+    position: fixed;
+    z-index: 60;
+    transform: scale(1.22) rotate(-7deg);
+    cursor: grabbing;
+    pointer-events: none;
+}
+.q-orn-item.q-hung {
+    animation: hungPop .5s ease;
+    filter: drop-shadow(0 0 12px rgba(255, 210, 120, .85));
+    transition: left .25s ease, top .25s ease;
+}
+@keyframes hungPop {
+    0% { transform: scale(1.22); }
+    60% { transform: scale(.9); }
+    100% { transform: scale(1); }
+}
+.q-orn-item.q-back { opacity: .35; transform: scale(.8); }
+
+/* --- 许愿 --- */
+.q-wish { display: grid; place-items: center; }
+.q-wishform {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: opacity .7s ease, transform .7s ease;
+}
+.q-wishform input {
+    width: min(54vw, 300px);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, .32);
+    color: #fff;
+    font-size: 17px;
+    padding: 8px 4px;
+    outline: none;
+    text-align: center;
+    letter-spacing: .03em;
+}
+.q-wishform input::placeholder { color: rgba(255, 255, 255, .3); }
+.q-wishform button {
+    background: none;
+    border: 0;
+    color: #ffd479;
+    font-size: 22px;
+    cursor: pointer;
+    line-height: 1;
+}
+.q-wish-fly { opacity: 0; transform: translateY(-36px); }
+.q-wishstar {
+    position: absolute;
+    left: 50%;
+    bottom: 38%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #ffe6a8;
+    font-size: 15px;
+    letter-spacing: .05em;
+    animation: wishRise 2.2s ease forwards;
+    pointer-events: none;
+}
+.q-wishstar img { width: 26px; height: 26px; }
+@keyframes wishRise {
+    0% { opacity: 0; transform: translate(-50%, 40px) scale(.8); }
+    28% { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -190px) scale(1.04); }
+}
+
+/* --- 礼物盒 --- */
+.q-gift { display: grid; place-items: center; }
+.q-box {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    animation: boxBreath 2.5s ease-in-out infinite;
+}
+.q-box img {
+    width: 132px;
+    height: 132px;
+    display: block;
+    filter: drop-shadow(0 14px 32px rgba(255, 190, 120, .32));
+}
+@keyframes boxBreath {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(-11px) rotate(-2deg); }
+}
+.q-box.q-burst { animation: boxBurst .62s ease forwards; }
+@keyframes boxBurst {
+    0% { transform: scale(1); }
+    38% { transform: scale(1.28) rotate(4deg); }
+    100% { transform: scale(0); opacity: 0; }
+}
+.q-confetti {
+    position: absolute;
+    width: 26px;
+    pointer-events: none;
+    animation: confettiFly 1.7s cubic-bezier(.2, .7, .3, 1) forwards;
+}
+@keyframes confettiFly {
+    0% { transform: translate(-50%, -50%) scale(.4); opacity: 0; }
+    18% { opacity: 1; }
+    100% {
+        transform: translate(calc(-50% + var(--ax)), calc(-50% + var(--ay))) rotate(var(--rt)) scale(1);
+        opacity: 0;
+    }
+}
+
+/* --- 落款 --- */
+.q-signstage {
+    display: grid;
+    place-items: end center;
+    padding-bottom: 4.5vh;
+    background: linear-gradient(to top, rgba(3, 6, 15, .82), rgba(3, 6, 15, .3) 34%, rgba(3, 6, 15, 0) 62%);
+}
+.q-sign {
+    text-align: center;
+    color: #fff;
+    animation: signIn 1.3s ease both;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, .8);
+}
+.q-smirk {
+    width: 42px;
+    height: 42px;
+    display: block;
+    margin: 0 auto 12px;
+}
+.q-line1, .q-line2 {
+    margin: 0;
+    font-size: clamp(18px, 4.2vw, 25px);
+    letter-spacing: .18em;
+    font-weight: 300;
+}
+.q-line2 { margin-top: 6px; }
+.q-date {
+    display: block;
+    margin-top: 15px;
+    font-size: 12px;
+    letter-spacing: .18em;
+    color: rgba(255, 255, 255, .45);
+}
+@keyframes signIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: none; }
+}
+
+/* 摄像头预览框在这一版没有用到，先撤掉 */
+#webcam-wrapper { display: none !important; }
