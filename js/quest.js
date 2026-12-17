@@ -215,12 +215,14 @@ async function starStage() {
 
 async function heartStage() {
     const el = await makeStage('q-clear q-heart', `
-        <div class="q-ring"><i></i></div>
+        <div class="q-ring">
+            <img class="q-hint" src="${art('1f91f')}" alt="">
+        </div>
         <div class="q-glow"></div>
     `);
 
     const ring = el.querySelector('.q-ring');
-    const HOLD = 1500;
+    const HOLD = 1200;
     let touchAt = 0;
     let gestureAt = 0;
     let lit = false;

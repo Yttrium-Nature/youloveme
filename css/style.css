@@ -721,11 +721,25 @@ body.stage-ready #sign { opacity: 1; }
     background: conic-gradient(#ff7aa8 calc(var(--p) * 360deg), rgba(255, 255, 255, .13) 0);
     display: grid;
     place-items: center;
+    position: relative;
     opacity: .6;
     transition: opacity .25s ease, transform .5s ease;
 }
+.q-ring .q-hint {
+    grid-area: 1 / 1;
+    width: 76px;
+    height: 76px;
+    position: relative;
+    z-index: 2;
+    opacity: .5;
+    filter: drop-shadow(0 0 10px rgba(255, 170, 120, .35));
+    transition: opacity .3s ease;
+}
+.q-ring.q-holding .q-hint { opacity: .85; }
+.q-lit .q-hint { opacity: 0; }
 .q-ring::after {
     content: '';
+    grid-area: 1 / 1;
     width: 150px;
     height: 150px;
     border-radius: 50%;
@@ -926,7 +940,7 @@ body.stage-ready #sign { opacity: 1; }
 }
 
 /* 摄像头预览框在这一版没有用到，先撤掉 */
-#webcam-wrapper { display: none !important; }
+#webcam-wrapper { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; z-index: -1; overflow: hidden; }
 
 /* 切场用的幕布：把「树突然满血出现」这种跳变挡在里面 */
 .q-veil {
@@ -934,3 +948,5 @@ body.stage-ready #sign { opacity: 1; }
     z-index: 45;
     transition: opacity .6s ease;
 }
+
+

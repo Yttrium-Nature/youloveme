@@ -15,6 +15,22 @@ const MODEL =
 let recognizer = null;
 let loading = null;
 
+/** 21 个关节里哪几根手指是伸直的（按离手腕的距离粗判，够用且稳）。 */
+function fingerState(lm) {
+    const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+    const wrist = lm[0];
+    const tips = [8, 12, 16, 20];
+    const pips = [6, 10, 14, 18];
+    const up = tips.map((t, i) => d(lm[t], wrist) > d(lm[pips[i]], wrist) * 1.08);
+    return {
+        thumb: d(lm[4], lm[17]) > d(lm[2], lm[17]) * 1.04,
+        index: up[0],
+        middle: up[1],
+        ring: up[2],
+        pinky: up[3],
+    };
+}
+
 async function ensureRecognizer() {
     if (recognizer) return recognizer;
     if (loading) return loading;
@@ -26,6 +42,9 @@ async function ensureRecognizer() {
                 baseOptions: { modelAssetPath: MODEL, delegate: 'GPU' },
                 runningMode: 'VIDEO',
                 numHands: 1,
+                minHandDetectionConfidence: 0.34,
+                minHandPresenceConfidence: 0.34,
+                minTrackingConfidence: 0.34,
             };
             try {
                 recognizer = await GestureRecognizer.createFromOptions(fileset, opts);
@@ -66,11 +85,20 @@ function loop(video, onFrame, state) {
                 cx = 1 - lm[9].x; // 镜像，手上左就是屏上右
                 cy = lm[9].y;
             }
-            onFrame(
-                g && g.score > 0.55 ? { name: g.categoryName, score: g.score } : null,
-                cx,
-                cy
-            );
+
+            let name = g && g.score > 0.4 ? g.categoryName : null;
+            // 分类器给分低的时候，用关节位置兜一下「爱你」那个手势：
+            // 拇指、食指、小指伸着，中指无名指收着
+            if (lm && lm.length === 21 && (name !== 'ILove_You')) {
+                const p = fingerState(lm);
+                if (p.thumb && p.index && p.pinky && !p.middle && !p.ring) {
+                    name = 'ILove_You';
+                } else if (!name && p.thumb && p.index && p.middle && p.ring && p.pinky) {
+                    name = 'Open_Palm';
+                }
+            }
+
+            onFrame(name ? { name, score: g ? g.score : 0 } : null, cx, cy);
         } catch (err) {
             /* 单帧失败无所谓 */
         }
