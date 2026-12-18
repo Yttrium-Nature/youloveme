@@ -552,7 +552,7 @@ async function signStage() {
 
     await makeStage('q-clear q-signstage', `
         <div class="q-sign">
-            <img class="q-smirk" src="${art('1f60f')}" alt="">
+            <span class="q-smirk">😏</span>
             <p class="q-line1">亲爱的Dr.</p>
             <p class="q-line2">我的DR呢</p>
             <time class="q-date">2026·12·25</time>

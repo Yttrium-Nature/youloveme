@@ -922,9 +922,12 @@ body.stage-ready #sign { opacity: 1; }
     text-shadow: 0 2px 14px rgba(0, 0, 0, .8);
 }
 .q-smirk {
+    display: block;
     width: 42px;
     height: 42px;
-    display: block;
+    line-height: 42px;
+    font-size: 38px;
+    text-align: center;
     margin: 0 auto 12px;
 }
 .q-line1, .q-line2 {

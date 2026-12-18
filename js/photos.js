@@ -82,10 +82,11 @@ function loadPhoto(url) {
                 resolve(v);
             }
         };
+        // 慢网下照片可能来得晚，给足 45 秒；早到的照片会先挂上去
         const timer = setTimeout(() => {
             console.warn(`[tree] 照片加载超时：${url}`);
             done(false);
-        }, 12000);
+        }, 45000);
 
         const useTexture = (src, revoke) => {
             textureLoader.load(
