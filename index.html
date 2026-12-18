@@ -88,16 +88,10 @@
         <div id="status-info">Initializing…</div>
     </div>
 
-    <!-- 密码门：先拆信，再开口令 -->
+    <!-- 密码门：先拆信，再开口令。信封与信的褶皱/展开由 crumple 渲染（MIT，见 assets/crumple/LICENSE） -->
     <div id="gate">
         <div class="gate-inner">
-            <div class="env" id="env" role="button" tabindex="0" aria-label="拆开">
-                <div class="env-back"></div>
-                <div class="env-letter"></div>
-                <div class="env-front"></div>
-                <div class="env-flap"></div>
-                <div class="env-seal"></div>
-            </div>
+            <button id="env" type="button" aria-label="拆开"></button>
 
             <form class="gate-form" id="gateForm" autocomplete="off" hidden>
                 <input id="pw" type="password" spellcheck="false" autocomplete="off" placeholder="密码" aria-label="密码">
@@ -114,6 +108,7 @@
         <img src="assets/twemoji/1f3b5.svg" alt="">
     </button>
 
+    <script src="assets/crumple/crumple.min.js"></script>
     <script src="assets/webgl-fluid.umd.js"></script>
     <script type="module" src="js/main.js"></script>
 </body>
