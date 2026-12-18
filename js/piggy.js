@@ -52,6 +52,9 @@ async function fetchSvg(file) {
 
 /** 在密码门那几秒里把图先取回来缓存，小猪一进场就有图可用。 */
 export function preloadPiggy() {
+    // 顺手把两个模型也拉进缓存：不然线上要等 10 秒才看见猪和星星
+    getGlbBuffer(PIG_GLB).catch(() => null);
+    getGlbBuffer(STAR_GLB).catch(() => null);
     return Promise.all(Object.values(ART).map((f) => fetchSvg(f).catch(() => null)));
 }
 
@@ -115,10 +118,43 @@ function sprite(tex, w, h = w) {
     return s;
 }
 
+const glbBuffers = new Map();
+
+/** 取 glb 的 ArrayBuffer：整条链路带超时 + 一次重试，结果进缓存（密码门那几秒就会先取一遍）。 */
+function getGlbBuffer(url) {
+    if (glbBuffers.has(url)) return glbBuffers.get(url);
+
+    const attempt = async (opt) => {
+        // 注意：不要用 cache:'force-cache'。在 GitHub Pages 上它会让 body 流卡住不回调
+        // （和之前 <img> 直连远程 URL 挂住是同一类问题），只能等到超时。
+        const res = await fetch(url, opt);
+        if (!res.ok) throw new Error('glb ' + res.status);
+        return res.arrayBuffer();
+    };
+
+    const p = (async () => {
+        try {
+            return await Promise.race([
+                attempt(undefined),
+                new Promise((_, rej) => setTimeout(() => rej(new Error('fetch timeout')), 7000)),
+            ]);
+        } catch (e) {
+            return await Promise.race([
+                attempt({ cache: 'reload' }),
+                new Promise((_, rej) => setTimeout(() => rej(new Error('fetch retry timeout')), 9000)),
+            ]);
+        }
+    })();
+
+    glbBuffers.set(url, p);
+    p.catch(() => glbBuffers.delete(url)); // 失败不留在缓存里，下次还能再试
+    return p;
+}
+
 /**
  * 读 glb：先 fetch 成 ArrayBuffer 再 parse。
  * 这个项目在 GitHub Pages 上踩过「图片/请求卡住不回调」的坑，
- * 所以这里整条链路都带超时：卡住就重试一次，再卡就抛错让上层退回贴图，
+ * 所以整条链路都带超时：卡住就重试一次，再卡就抛错让上层退回贴图，
  * 绝不允许出现「猪和星星都没出现、画面空着」的状态。
  */
 async function loadGlb(url) {
@@ -126,27 +162,7 @@ async function loadGlb(url) {
     const dbg = { url, stage: 'fetch', ms: 0, err: '' };
     window.__glb = dbg;
 
-    const grab = async (opt) => {
-        dbg.stage = 'fetch';
-        const res = await fetch(url, opt);
-        if (!res.ok) throw new Error('glb ' + res.status);
-        dbg.stage = 'buffer';
-        return res.arrayBuffer();
-    };
-
-    let buf = null;
-    try {
-        buf = await Promise.race([
-            grab({ cache: 'force-cache' }),
-            new Promise((_, rej) => setTimeout(() => rej(new Error('fetch timeout')), 6000)),
-        ]);
-    } catch (e1) {
-        dbg.err = String(e1 && e1.message);
-        buf = await Promise.race([
-            grab(undefined),
-            new Promise((_, rej) => setTimeout(() => rej(new Error('fetch retry timeout')), 8000)),
-        ]);
-    }
+    const buf = await getGlbBuffer(url);
 
     dbg.stage = 'parse';
     dbg.bytes = buf.byteLength;
