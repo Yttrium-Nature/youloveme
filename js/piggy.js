@@ -23,22 +23,53 @@ const ART = {
 
 /** 把 SVG 栅格化成 canvas 贴图；失败返回 null，上层就跳过这一个装饰。 */
 function svgTexture(file, size = 256) {
+    const paint = (img) => {
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, size, size);
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        return tex;
+    };
     return new Promise((resolve) => {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.onload = () => {
-            const c = document.createElement('canvas');
-            c.width = size;
-            c.height = size;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0, size, size);
-            const tex = new THREE.CanvasTexture(c);
-            tex.colorSpace = THREE.SRGBColorSpace;
-            tex.anisotropy = 4;
-            resolve(tex);
+        let settled = false;
+        const done = (v) => {
+            if (!settled) {
+                settled = true;
+                resolve(v);
+            }
         };
-        img.onerror = () => resolve(null);
-        img.src = TWEMOJI + file;
+        // 兜底：任何情况都不让关卡卡在等图上
+        const timer = setTimeout(() => done(null), 7000);
+        const load = (src, revoke) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => {
+                clearTimeout(timer);
+                let tex = null;
+                try {
+                    tex = paint(img);
+                } catch (e) {
+                    tex = null;
+                }
+                if (revoke) URL.revokeObjectURL(src);
+                done(tex);
+            };
+            img.onerror = () => {
+                clearTimeout(timer);
+                if (revoke) URL.revokeObjectURL(src);
+                done(null);
+            };
+            img.src = src;
+        };
+        // 先取成 blob 再解码：线上（github.io）直接给 Image 设 src 偶发一直 pending
+        fetch(TWEMOJI + file)
+            .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+            .then((blob) => load(URL.createObjectURL(blob), true))
+            .catch(() => load(TWEMOJI + file, false));
     });
 }
 

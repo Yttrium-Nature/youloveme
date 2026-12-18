@@ -75,19 +75,43 @@ async function readManifest() {
 /** 加载一张图；无论成功失败都 resolve，这样调用方可以等「全部尝试完毕」。 */
 function loadPhoto(url) {
     return new Promise((resolve) => {
-        textureLoader.load(
-            url,
-            (texture) => {
-                texture.colorSpace = THREE.SRGBColorSpace;
-                addPhotoToScene(texture);
-                resolve(true);
-            },
-            undefined,
-            () => {
-                console.warn(`[tree] 照片加载失败：${url}`);
-                resolve(false);
+        let settled = false;
+        const done = (v) => {
+            if (!settled) {
+                settled = true;
+                resolve(v);
             }
-        );
+        };
+        const timer = setTimeout(() => {
+            console.warn(`[tree] 照片加载超时：${url}`);
+            done(false);
+        }, 12000);
+
+        const useTexture = (src, revoke) => {
+            textureLoader.load(
+                src,
+                (texture) => {
+                    clearTimeout(timer);
+                    texture.colorSpace = THREE.SRGBColorSpace;
+                    addPhotoToScene(texture);
+                    if (revoke) URL.revokeObjectURL(src);
+                    done(true);
+                },
+                undefined,
+                () => {
+                    clearTimeout(timer);
+                    if (revoke) URL.revokeObjectURL(src);
+                    console.warn(`[tree] 照片加载失败：${url}`);
+                    done(false);
+                }
+            );
+        };
+
+        // 先取二进制再交给贴图：线上偶发「Image 设 src 后一直 pending」，fetch 不会
+        fetch(url)
+            .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+            .then((blob) => useTexture(URL.createObjectURL(blob), true))
+            .catch(() => useTexture(url, false));
     });
 }
 
