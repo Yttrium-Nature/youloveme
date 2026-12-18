@@ -102,6 +102,19 @@ export async function startPiggy(root, onDone) {
     canvas.className = 'q-canvas';
     root.appendChild(canvas);
 
+    // 按键从进场那一刻就监听：贴图还在下载时按下的键也不会丢
+    const keys = new Set();
+    const onKey = (e) => {
+        const k = e.key.toLowerCase();
+        if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+            keys.add(k);
+            e.preventDefault();
+        }
+    };
+    const onKeyUp = (e) => keys.delete(e.key.toLowerCase());
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(root.clientWidth, root.clientHeight);
@@ -235,19 +248,7 @@ export async function startPiggy(root, onDone) {
     );
     scene.add(snow);
 
-    // 控制
-    const keys = new Set();
-    const onKey = (e) => {
-        const k = e.key.toLowerCase();
-        if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
-            keys.add(k);
-            e.preventDefault();
-        }
-    };
-    const onKeyUp = (e) => keys.delete(e.key.toLowerCase());
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('keyup', onKeyUp);
-
+    // 控制（按键监听已在进场时挂好，这里只留调试钩子）
     // 调试用：控制台里 __piggy() 可看到猪的坐标和当前按下的键
     window.__piggy = () => ({ x: state.x, z: state.z, keys: [...keys], t: state.t });
 
