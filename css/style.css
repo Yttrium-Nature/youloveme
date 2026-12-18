@@ -386,6 +386,25 @@ body.stage-ready #ui-layer { opacity: 1; }
 #webcam-wrapper:hover { opacity: 1; }
 
 /* ============ 密码门 ============ */
+/* 信纸字体：英文花体 Great Vibes + 汉字行书 Ma Shan Zheng（两款都是 OFL，来源见 assets/fonts/OFL.txt）。
+   合并成同一个家族名 LetterScript 交给 canvas：拉丁字符走前一个，汉字自动落到后一个。 */
+@font-face {
+    font-family: 'LetterScript';
+    font-style: normal;
+    font-weight: 400;
+    font-display: block;
+    src: url('../assets/fonts/great-vibes.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+2000-206F;
+}
+
+@font-face {
+    font-family: 'LetterScript';
+    font-style: normal;
+    font-weight: 400;
+    font-display: block;
+    src: url('../assets/fonts/ma-shan-zheng-subset.woff2') format('woff2');
+}
+
 /* crumple 的遮罩默认是暖黑（它把变量写在 :root 上），这里换成和页面同一支深蓝 */
 html:root { --crumple-backdrop: rgba(5, 13, 26, 0.88); }
 

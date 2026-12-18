@@ -132,6 +132,25 @@ function mountLetter(env, onOpen, onClose) {
     if (!C || !C.Scene || !C.config) return false;
 
     C.config.assets = 'assets/crumple/assets/';
+    // 字体自己存在 assets/fonts，不让库再去 Google 拉（那条路有个 4 秒超时，会把开信拖慢）
+    C.config.googleFonts = false;
+    // 在库里已有的信纸纸型上加一种：纸一样，字体换成花体 + 行书
+    C.registerPaperType?.('letter', {
+        name: 'Letter',
+        w: 0.84,
+        h: 1.1,
+        color: [0.955, 0.93, 0.858],
+        shape: 'ball',
+        font: 'LetterScript',
+        size: 26,
+        lineHeight: 36,
+        x: 84,
+        y: 118,
+        ink: [46, 36, 28],
+        hand: true,
+        gsm: 90,
+    });
+
     C.Scene.init({
         labels: { open: '拆开', close: '收好', flip: '翻面', hint: '捏住拉开', tear: '[ 撕票根 ]', back: '背面' },
     });
@@ -144,6 +163,20 @@ function mountLetter(env, onOpen, onClose) {
     return true;
 }
 
+const LETTER_TEXT = `To Dr. Du
+
+怎么样，惊不惊喜呀，
+想起我的声音了吗，
+现在我将独占你生命的
+十分钟了。
+
+这个网址我已投到了全球
+都可以搜到的公开集里，
+不过只有你得到了
+进入的口令。
+
+请输入独特密钥吧`;
+
 /**
  * crumple 建纸前要 load 四张纹理图，在 GitHub Pages 上 img 直连会挂住，
  * 所以先等 crumple-textures.js 把图取成 blob（最多等 3 秒，取不到也照常挂）。
@@ -155,9 +188,9 @@ function attachWhenTexturesReady(C, env) {
         C.Scene.attach(env, {
             id: 'dr-letter',
             type: 'envelope',
-            address: '给 Dr.\n成都',
-            letter: 'typed',
-            text: '# 给 Dr.\n\n先证明是你。',
+            address: 'To Dr. Du\nChengdu, CN',
+            letter: 'letter',
+            text: LETTER_TEXT,
             seed: 12,
         });
     });
