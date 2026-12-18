@@ -21,56 +21,70 @@ const ART = {
     candy: '1f36c.svg',
 };
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** 取 SVG 二进制；网络抖一下会重试三次，仍失败返回 null。 */
+async function fetchSvg(file) {
+    for (let i = 0; i < 3; i++) {
+        try {
+            const res = await fetch(TWEMOJI + file, { cache: 'force-cache' });
+            if (res.ok) return await res.blob();
+        } catch (e) {
+            // 忽略，走重试
+        }
+        await sleep(200 + i * 300);
+    }
+    return null;
+}
+
+/** 用 createImageBitmap 解码；不支持或失败时退回 Image + objectURL。 */
+async function decode(blob) {
+    if (typeof createImageBitmap === 'function') {
+        try {
+            return await Promise.race([createImageBitmap(blob), sleep(8000).then(() => null)]);
+        } catch (e) {
+            // 退回 Image
+        }
+    }
+    const url = URL.createObjectURL(blob);
+    try {
+        return await new Promise((resolve) => {
+            const img = new Image();
+            const timer = setTimeout(() => resolve(null), 8000);
+            img.onload = () => {
+                clearTimeout(timer);
+                resolve(img);
+            };
+            img.onerror = () => {
+                clearTimeout(timer);
+                resolve(null);
+            };
+            img.src = url;
+        });
+    } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 20000);
+    }
+}
+
 /** 把 SVG 栅格化成 canvas 贴图；失败返回 null，上层就跳过这一个装饰。 */
-function svgTexture(file, size = 256) {
-    const paint = (img) => {
+async function svgTexture(file, size = 256) {
+    const blob = await fetchSvg(file);
+    if (!blob) return null;
+    const img = await decode(blob);
+    if (!img) return null;
+    try {
         const c = document.createElement('canvas');
         c.width = size;
         c.height = size;
-        const ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0, size, size);
+        c.getContext('2d').drawImage(img, 0, 0, size, size);
+        if (img.close) img.close();
         const tex = new THREE.CanvasTexture(c);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 4;
         return tex;
-    };
-    return new Promise((resolve) => {
-        let settled = false;
-        const done = (v) => {
-            if (!settled) {
-                settled = true;
-                resolve(v);
-            }
-        };
-        // 兜底：任何情况都不让关卡卡在等图上
-        const timer = setTimeout(() => done(null), 7000);
-        const load = (src, revoke) => {
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => {
-                clearTimeout(timer);
-                let tex = null;
-                try {
-                    tex = paint(img);
-                } catch (e) {
-                    tex = null;
-                }
-                if (revoke) URL.revokeObjectURL(src);
-                done(tex);
-            };
-            img.onerror = () => {
-                clearTimeout(timer);
-                if (revoke) URL.revokeObjectURL(src);
-                done(null);
-            };
-            img.src = src;
-        };
-        // 先取成 blob 再解码：线上（github.io）直接给 Image 设 src 偶发一直 pending
-        fetch(TWEMOJI + file)
-            .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-            .then((blob) => load(URL.createObjectURL(blob), true))
-            .catch(() => load(TWEMOJI + file, false));
-    });
+    } catch (e) {
+        return null;
+    }
 }
 
 function sprite(tex, w, h = w) {

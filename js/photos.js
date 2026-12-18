@@ -108,8 +108,12 @@ function loadPhoto(url) {
         };
 
         // 先取二进制再交给贴图：线上偶发「Image 设 src 后一直 pending」，fetch 不会
-        fetch(url)
-            .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+        const grab = (n) =>
+            fetch(url)
+                .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+                .catch((err) => (n > 0 ? new Promise((ok) => setTimeout(ok, 250 * (3 - n))).then(() => grab(n - 1)) : Promise.reject(err)));
+
+        grab(2)
             .then((blob) => useTexture(URL.createObjectURL(blob), true))
             .catch(() => useTexture(url, false));
     });
