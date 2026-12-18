@@ -52,10 +52,10 @@ async function treeGroup() {
 
 async function piggyStage() {
     const el = await makeStage('q-night q-piggy');
-    await new Promise((resolve) => {
+    const shot = await new Promise((resolve) => {
         startPiggy(el, resolve).catch((err) => {
             console.warn('[quest] 小猪关卡失败，跳过', err);
-            resolve();
+            resolve(null);
         });
     });
 
@@ -63,16 +63,30 @@ async function piggyStage() {
     const g = await treeGroup();
     if (g) g.scale.setScalar(0.08);
 
-    closeStage(el);
-    await wait(620);
+    // 最后一帧交给第 3 关做转场，所以这里直接撤场，不再叠一段黑
+    el.remove();
+    return shot;
 }
 
 /* ---------------- 2. 星空流体 ---------------- */
 
-async function fluidStage() {
+async function fluidStage(shot) {
     const el = await makeStage('q-night q-fluidstage');
+
+    // 流体初始化要几百毫秒：这段时间把上一关的最后一帧钉在屏幕上盖住，
+    // 等到转场真正开始再交给 CrossWarp
+    let cover = null;
+    if (shot) {
+        cover = document.createElement('canvas');
+        cover.className = 'q-cover';
+        cover.width = shot.width;
+        cover.height = shot.height;
+        cover.getContext('2d').drawImage(shot, 0, 0);
+        el.appendChild(cover);
+    }
+
     await new Promise((resolve) => {
-        startFluid(el, resolve).catch((err) => {
+        startFluid(el, resolve, shot, cover).catch((err) => {
             console.warn('[quest] 流体关卡失败，跳过', err);
             resolve();
         });
@@ -571,8 +585,8 @@ async function run() {
     ensureRoot().classList.add('active');
 
     try {
-        await piggyStage();
-        await fluidStage();
+        const shot = await piggyStage();
+        await fluidStage(shot);
         await growStage();
         await starStage();
         await heartStage();

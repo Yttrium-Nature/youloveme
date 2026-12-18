@@ -586,17 +586,56 @@ body.stage-ready #sign { opacity: 1; }
 .q-canvas.q-fade { opacity: 0; }
 
 /* 流体关卡：定格帧盖在原画布上，顺手把 img 撑满 */
-.q-fluidstage { background: #03060f; }
+.q-fluidstage { background: #0a1730; }
 .q-fluid, .q-freeze {
     object-fit: cover;
-    background: #03060f;
+    background: #0a1730;
 }
 .q-freeze { transition: opacity .7s ease; }
 
-/* 把流体的彩虹旋涡压到星空那一档色温里 */
+/* 颜色已经由库里的生成函数换成圣诞色，这里只把亮度压一点，别再整体偏蓝 */
 .q-fluid {
-    filter: sepia(1) hue-rotate(172deg) saturate(2.4) brightness(0.85) contrast(1.08);
+    filter: saturate(1.06) brightness(0.96) contrast(1.02);
 }
+
+/* 第 2 关那场雪接着飘在流体上面 */
+.q-snowfall {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    z-index: 2;
+    transition: opacity .6s ease;
+}
+.q-snowfall.q-fade { opacity: 0; }
+
+/* 关间转场（gl-transitions / CrossWarp 上屏的那一层） */
+.q-cover {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    z-index: 3;
+}
+.q-trans {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    z-index: 60;
+}
+.q-trans-flat {
+    background-size: cover;
+    background-position: center;
+    transition: opacity .85s ease;
+}
+.q-trans-flat.q-trans-out { opacity: 0; }
 
 /* ================= 关卡：水 / 星 / 心 / 挂饰 / 愿 / 礼 / 落款 ================= */
 

@@ -4,34 +4,42 @@
  * 直接把 cloydlau/webgl-fluid（PavelDoGreat/WebGL-Fluid-Simulation 的封装，MIT）
  * 调到一张全屏 canvas 上：手划过的每一笔都是真的纳维-斯托克斯涡流。
  * 五秒后把这一帧钉住，留在原地给人看一眼。
+ *
+ * 这一关接着上一关的雪夜，不另开片场：
+ * 背景用第 2 关那片夜空的底色，splat 的颜色在库里的生成函数改成了圣诞色，
+ * 雪继续飘在画布上面，进场用 gl-transitions 的 CrossWarp 从雪地那帧揭开。
  */
+import { crossWarp } from './transition.js';
+import { createSnowfall } from './snowfall.js';
+
 const PALETTE = {
     IMMEDIATE: true,
     TRIGGER: 'hover',
     AUTO: true,
-    INTERVAL: 900,
-    SPLAT_COUNT: 12,
+    INTERVAL: 1100,
+    SPLAT_COUNT: 6,
     SIM_RESOLUTION: 128,
     DYE_RESOLUTION: 1024,
     CAPTURE_RESOLUTION: 512,
-    DENSITY_DISSIPATION: 1.05,
+    DENSITY_DISSIPATION: 1.25,
     VELOCITY_DISSIPATION: 0.35,
     PRESSURE: 0.8,
     PRESSURE_ITERATIONS: 20,
     CURL: 32,
-    SPLAT_RADIUS: 0.2,
+    SPLAT_RADIUS: 0.16,
     SPLAT_FORCE: 6200,
     SHADING: true,
     COLORFUL: true,
     COLOR_UPDATE_SPEED: 9,
     PAUSED: false,
-    BACK_COLOR: { r: 3, g: 6, b: 18 },
+    // 和第 2 关同一片天：three 里的雾色是 0x0a1730
+    BACK_COLOR: { r: 10, g: 23, b: 48 },
     TRANSPARENT: false,
     BLOOM: true,
-    BLOOM_INTENSITY: 0.45,
-    BLOOM_THRESHOLD: 0.68,
+    BLOOM_INTENSITY: 0.26,
+    BLOOM_THRESHOLD: 0.8,
     SUNRAYS: true,
-    SUNRAYS_WEIGHT: 0.6,
+    SUNRAYS_WEIGHT: 0.3,
 };
 
 /** 在下一帧绘制前把 webgl canvas 抄到 2D canvas 上，否则拿到的是空图。 */
@@ -57,7 +65,13 @@ function snapshot(canvas) {
     });
 }
 
-export async function startFluid(root, onDone) {
+/**
+ * @param {HTMLElement} root 关卡容器
+ * @param {() => void} onDone 这一关结束
+ * @param {HTMLCanvasElement|null} fromShot 上一关的最后一帧，用来做揭开
+ * @param {HTMLCanvasElement|null} cover 进场时盖住初始化的那张静态帧
+ */
+export async function startFluid(root, onDone, fromShot, cover) {
     if (typeof window.WebGLFluid !== 'function') {
         console.warn('[fluid] 没拿到 WebGLFluid，跳过这一关');
         onDone();
@@ -90,6 +104,39 @@ export async function startFluid(root, onDone) {
         return;
     }
 
+    // 雪接着上一关飘在画布上面
+    const stopSnow = createSnowfall(root);
+
+    // 先甩几笔：转场揭开的时候天上已经有光，不是一片空黑
+    const w0 = canvas.clientWidth || window.innerWidth;
+    const h0 = canvas.clientHeight || window.innerHeight;
+    const seedAt = (fx, fy) => {
+        canvas.dispatchEvent(new MouseEvent('mousemove', {
+            clientX: w0 * fx,
+            clientY: h0 * fy,
+            bubbles: true,
+        }));
+    };
+    seedAt(0.42, 0.58);
+    seedAt(0.52, 0.46);
+    seedAt(0.6, 0.55);
+    seedAt(0.48, 0.62);
+
+    // 从雪地那帧揭成一片会流动的暖色夜空
+    // （gl-transitions / Directional：整块画面往上推出去，像抬头看向天）
+    if (fromShot) {
+        if (cover) cover.remove();
+        await crossWarp({
+            from: fromShot,
+            to: canvas,
+            live: true,
+            ms: 900,
+            variant: 'directional',
+            direction: [0, 1],
+        });
+    }
+    if (cover && cover.isConnected) cover.remove();
+
     // 没人动的时候也得有东西在流
     const auto = setInterval(() => {
         const w = canvas.clientWidth || 1;
@@ -115,10 +162,12 @@ export async function startFluid(root, onDone) {
 
         await new Promise((r) => setTimeout(r, 1500));
         img.classList.add('q-fade');
+        stopSnow();
         await new Promise((r) => setTimeout(r, 700));
         img.remove();
     } else {
         canvas.classList.add('q-fade');
+        stopSnow();
         await new Promise((r) => setTimeout(r, 700));
         canvas.remove();
     }

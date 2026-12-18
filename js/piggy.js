@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { grab } from './transition.js';
 
 // 本地化的一份 Twemoji（CC-BY 4.0），避免现场去 CDN 拉图导致白屏
 const TWEMOJI = './assets/twemoji/';
@@ -340,9 +341,10 @@ export async function startPiggy(root, onDone) {
     const heartY = 10;
     const heartZ = -72;
     const heartGroup = new THREE.Group();
+    let heartSprite = null;
     if (texHeart) {
-        const h = sprite(texHeart, 24);
-        heartGroup.add(h);
+        heartSprite = sprite(texHeart, 24);
+        heartGroup.add(heartSprite);
     }
     heartGroup.position.set(0, heartY, heartZ);
     scene.add(heartGroup);
@@ -732,6 +734,7 @@ export async function startPiggy(root, onDone) {
         renderer.render(scene, camera);
     }
 
+    // 爱心炸成星屑：猪跑到心底下，心越跳越急，然后碎成一把星星往上飞进夜空
     function finish() {
         cancelAnimationFrame(raf);
         window.removeEventListener('resize', resize);
@@ -739,24 +742,135 @@ export async function startPiggy(root, onDone) {
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('pointerup', onUp);
 
-        // 小猪被爱心吸进去，整个画面泛粉光再交出控制权
         const t0 = performance.now();
-        const dur = 1100;
-        (function rise() {
-            const p = Math.min(1, (performance.now() - t0) / dur);
-            pigGroup.position.y = p * 8;
-            heartGroup.scale.setScalar(1 + p * 0.55);
-            heartGroup.position.y = heartY + p * 4;
-            renderer.render(scene, camera);
-            if (p < 1) requestAnimationFrame(rise);
-            else {
-                canvas.classList.add('q-fade');
-                setTimeout(() => {
-                    canvas.remove();
-                    renderer.dispose();
-                    onDone();
-                }, 520);
+        const DUR = 2000;
+        const BURST_AT = 0.4;
+        const dust = [];
+        let burst = false;
+        let prev = t0;
+
+        function shatter() {
+            // 光点：一把暖色星屑
+            for (let k = 0; k < 80; k++) {
+                const p = glowSprite(0.7 + Math.random() * 1.6, 0.95);
+                p.position.set(
+                    (Math.random() - 0.5) * 18,
+                    heartY + (Math.random() - 0.5) * 16,
+                    heartZ + (Math.random() - 0.5) * 5
+                );
+                scene.add(p);
+                dust.push({
+                    s: p,
+                    vx: (Math.random() - 0.5) * 8,
+                    vy: 10 + Math.random() * 17,
+                    vz: (Math.random() - 0.5) * 5,
+                    spin: 0,
+                    size: p.scale.x,
+                    t0: performance.now(),
+                    life: 900 + Math.random() * 900,
+                });
             }
+
+            // 星星模型本体也撒几颗，别只剩一团光斑
+            if (starTemplate) {
+                for (let k = 0; k < 12; k++) {
+                    const s = starTemplate.clone(true);
+                    // 扁星的正面就是它自己的 Y 轴：跟着相机转就已经正面朝镜头，
+                    // 再绕视轴自转才有跑酷里那种"星星翻着飞"
+                    s.scale.multiplyScalar(0.45 + Math.random() * 0.55);
+                    // 外面套一层：整个组跟着相机转，星屑才不会是斜着的黄片
+                    const wrap = new THREE.Group();
+                    wrap.add(s);
+                    wrap.position.set(
+                        (Math.random() - 0.5) * 16,
+                        heartY + (Math.random() - 0.5) * 14,
+                        heartZ + (Math.random() - 0.5) * 5
+                    );
+                    scene.add(wrap);
+                    dust.push({
+                        s: wrap,
+                        inner: s,
+                        isStar: true,
+                        angle: Math.random() * Math.PI * 2,
+                        vx: (Math.random() - 0.5) * 7,
+                        vy: 9 + Math.random() * 15,
+                        vz: (Math.random() - 0.5) * 4,
+                        spin: 0.8 + Math.random() * 1.6,
+                        size: s.scale.x,
+                        t0: performance.now(),
+                        life: 1100 + Math.random() * 700,
+                    });
+                }
+            }
+
+            if (heartSprite) heartSprite.material.opacity = 0;
+            halo.material.opacity = 0;
+        }
+
+        (function rush() {
+            const now = performance.now();
+            const dt = Math.min(0.05, (now - prev) / 1000);
+            prev = now;
+            const p = Math.min(1, (now - t0) / DUR);
+
+            // 前半段：猪被爱心吸过去，脚离开雪地一点点
+            const suck = Math.min(1, p / BURST_AT);
+            pigGroup.position.y = Math.sin(suck * Math.PI) * 3.4;
+
+            if (!burst) {
+                // 心跳越来越急、越跳越大
+                const beat = 1 + Math.sin(((now - t0) / 1000) * (5 + p * 22)) * (0.05 + p * 0.13) + p * 0.5;
+                heartGroup.scale.setScalar(beat);
+                if (p >= BURST_AT) {
+                    burst = true;
+                    shatter();
+                }
+            }
+
+            // 星屑往上飞，被风吹散
+            for (let i = dust.length - 1; i >= 0; i--) {
+                const d = dust[i];
+                const age = (now - d.t0) / 1000;
+                const life = d.life / 1000;
+                if (age > life) {
+                    scene.remove(d.s);
+                    dust.splice(i, 1);
+                    continue;
+                }
+                d.s.position.x += d.vx * dt;
+                d.s.position.y += d.vy * dt;
+                d.s.position.z += d.vz * dt;
+                d.vy *= 1 - 0.55 * dt;
+                d.vx *= 1 - 0.35 * dt;
+
+                const q = age / life;
+                if (d.isStar) {
+                    // 始终正面朝向镜头，再绕视轴自转
+                    d.s.quaternion.copy(camera.quaternion);
+                    d.angle += d.spin * dt;
+                    d.s.rotateZ(d.angle);
+                    d.inner.scale.setScalar(d.size * (1 - q * 0.7));
+                } else {
+                    d.s.scale.setScalar(d.size * (1 - q * 0.7));
+                    // 只有光点是每颗独立材质，星星模型共用材质，别去改它的透明度
+                    if (d.s.material) d.s.material.opacity = 0.95 * (1 - q);
+                }
+            }
+
+            if (mixer) mixer.update(dt);
+            renderer.render(scene, camera);
+
+            if (p < 1) {
+                requestAnimationFrame(rush);
+                return;
+            }
+
+            // 最后一帧交给下一关做转场：必须在 render() 同一个任务里立刻抄，
+            // 抄完就把画布撤掉，别留一段"淡到黑"的过渡
+            const shot = skyShot(renderer.domElement);
+            canvas.remove();
+            renderer.dispose();
+            onDone(shot);
         })();
     }
 
@@ -770,4 +884,33 @@ export async function startPiggy(root, onDone) {
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('pointerup', onUp);
     };
+}
+
+/**
+ * 抄一帧带夜空底色的画面。
+ * three 的画布是透明底（天空其实画在 .q-night 这个 div 上），
+ * 直接抄出来只有猪和雪地，转场时会从一片黑里翻出来。
+ */
+function skyShot(gl) {
+    const src = grab(gl);
+    if (!src) return null;
+
+    const c = document.createElement('canvas');
+    c.width = src.width;
+
+    c.height = src.height;
+    const ctx = c.getContext('2d');
+
+    // 跟 css 里 .q-night 同一个渐变：radial-gradient(120% 85% at 50% -10%, ...)
+    const cx = c.width * 0.5;
+    const cy = -c.height * 0.1;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(c.width * 1.2, c.height * 0.95));
+    grad.addColorStop(0, '#1b3b6b');
+    grad.addColorStop(0.42, '#0d1c38');
+    grad.addColorStop(1, '#050d1a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    ctx.drawImage(src, 0, 0);
+    return c;
 }

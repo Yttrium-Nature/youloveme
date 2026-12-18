@@ -17,3 +17,20 @@
   three-nebula 钉在 three@0.122，我们是 0.160，接进来风险大于收益）。
 
 如果要换猪：只要换成同样「Y 轴朝上、+Z 朝前、有 Walk/Run clip」的 glb，改 `PIG_GLB` 一行即可。
+
+---
+
+## 第 2 关收尾与关间转场用到的现成件
+
+没有新模型，全部复用上面两个 glb 和项目里已有的暖光 Sprite：
+
+| 用途 | 实现 | 出处 / 授权 |
+| --- | --- | --- |
+| 爱心炸成星屑 | `js/piggy.js` 的 `shatter()`：`star.glb` 克隆 12 颗（跟着相机四元数朝向、绕视轴自转）+ 80 个暖光 Sprite 往上飞 | 复用本目录 `star.glb`（CC0）与 `piggy.js` 里的 `glowSprite()` |
+| 关间转场 | `js/transition.js`：CrossWarp / Directional 两个 shader 原样搬运，外面只加取帧、上屏、推进度的胶水 | https://gl-transitions.com （MIT），作者 gre / Gaëtan Renaudeau |
+| 雪接着飘 | `js/snowfall.js`：2D 画布上 150 片雪，接住第 2 关那场雪 | 项目自己的雪，参数对齐 `piggy.js` 里的 Snow |
+| 流体换成圣诞色 | `assets/webgl-fluid.umd.js` 里 `it()` 一个函数：原本 `HSV(random,1,1)` 改成在圣诞红/金/月白/酒红里取，亮度系数同样 `×.115` | cloydlau/webgl-fluid（PavelDoGreat，MIT），只改这一个函数，其余原样 |
+
+改配色只需动 `it()` 里那个 `P` 数组；转场想换效果就把 `crossWarp({ variant })` 换成 `directional`，
+再到 gl-transitions 里挑一个 shader 贴进 `transition.js` 的 `FS()` 即可。
+
