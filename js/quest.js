@@ -58,6 +58,11 @@ async function piggyStage() {
             resolve();
         });
     });
+
+    // 猪关淡出的那几百毫秒里，后面露出来的是完整大树 —— 先把树收掉再退场
+    const g = await treeGroup();
+    if (g) g.scale.setScalar(0.08);
+
     closeStage(el);
     await wait(620);
 }
@@ -325,10 +330,15 @@ async function ornamentStage() {
                     item.style.left = `${e.clientX - offX}px`;
                     item.style.top = `${e.clientY - offY}px`;
                     item.style.pointerEvents = 'none';
+                    // 挂上去就从托盘里挪出来，托盘那一排会一件件变少，最后整条退场
+                    el.appendChild(item);
                     placed += 1;
                     if (placed >= items.length) {
                         tray.classList.add('q-tray-done');
-                        setTimeout(resolve, 900);
+                        setTimeout(() => {
+                            tray.style.display = 'none';
+                            resolve();
+                        }, 650);
                     }
                 } else {
                     item.classList.add('q-back');

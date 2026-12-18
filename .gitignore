@@ -19,3 +19,8 @@ images/*
 # 本作自带的四张照片要跟着走
 !images/manifest.json
 !images/p*.jpg
+
+# 本机私用音乐：自己放的歌，不进仓库
+assets/music/local.*
+!assets/music/local.example.txt
+

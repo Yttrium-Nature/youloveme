@@ -781,9 +781,14 @@ body.stage-ready #sign { opacity: 1; }
     border-radius: 999px;
     background: rgba(6, 11, 22, .5);
     border: 1px solid rgba(255, 255, 255, .1);
+    transition: opacity .5s ease, transform .5s ease;
     transition: opacity .5s ease;
 }
-.q-tray.q-tray-done { opacity: 0; pointer-events: none; }
+.q-tray.q-tray-done {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateX(-50%) translateY(14px);
+}
 .q-orn-item {
     width: 56px;
     height: 56px;
@@ -800,6 +805,8 @@ body.stage-ready #sign { opacity: 1; }
     pointer-events: none;
 }
 .q-orn-item.q-hung {
+    position: fixed;
+    z-index: 55;
     animation: hungPop .5s ease;
     filter: drop-shadow(0 0 12px rgba(255, 210, 120, .85));
     transition: left .25s ease, top .25s ease;
