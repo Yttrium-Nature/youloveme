@@ -293,9 +293,11 @@ export async function startPiggy(root, onDone) {
                 o.frustumCulled = false; // 骨骼动画会把包围盒算偏，别让它被裁掉
                 o.castShadow = false;
                 if (o.material) {
-                    // Quaternius 的材质在雪地冷光下会发闷，给一点自发光把粉色提起来
+                    // Quaternius 的材质在雪地冷光下会发闷，给一点自发光把粉色提起来；
+                    // 同时把粗糙度压低的下限抬起来，否则眼睛里会出现两个刺眼的高光点。
                     o.material.emissive = new THREE.Color(0xffb9a8);
                     o.material.emissiveIntensity = 0.3;
+                    o.material.roughness = Math.max(0.62, o.material.roughness || 1);
                 }
             }
         });
@@ -609,10 +611,11 @@ export async function startPiggy(root, onDone) {
                 while (d < -Math.PI) d += Math.PI * 2;
                 pigYaw += d * Math.min(1, dt * 9);
             } else {
+                // 站住时不是死板地正对镜头，偏 25° 左右，露出脸和一点身子
                 const target = Math.atan2(
                     camera.position.x - state.x,
                     camera.position.z - state.z
-                ) + MODEL_YAW;
+                ) + 0.45 + MODEL_YAW;
                 let d = target - pigYaw;
                 while (d > Math.PI) d -= Math.PI * 2;
                 while (d < -Math.PI) d += Math.PI * 2;
