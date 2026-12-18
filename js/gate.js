@@ -136,19 +136,31 @@ function mountLetter(env, onOpen, onClose) {
         labels: { open: '拆开', close: '收好', flip: '翻面', hint: '捏住拉开', tear: '[ 撕票根 ]', back: '背面' },
     });
 
-    C.Scene.attach(env, {
-        id: 'dr-letter',
-        type: 'envelope',
-        address: '给 Dr.\n成都',
-        letter: 'typed',
-        text: '# 给 Dr.\n\n先证明是你。',
-        seed: 12,
-    });
+    attachWhenTexturesReady(C, env);
 
     // open 事件是在动画起点发出的，等纸摊平了再递输入框
     env.addEventListener('crumple:open', () => setTimeout(onOpen, 1900));
     env.addEventListener('crumple:close', onClose);
     return true;
+}
+
+/**
+ * crumple 建纸前要 load 四张纹理图，在 GitHub Pages 上 img 直连会挂住，
+ * 所以先等 crumple-textures.js 把图取成 blob（最多等 3 秒，取不到也照常挂）。
+ */
+function attachWhenTexturesReady(C, env) {
+    const ready = window.crumpleTextureReady || Promise.resolve();
+    const timeout = new Promise((done) => setTimeout(done, 3000));
+    Promise.race([ready, timeout]).then(() => {
+        C.Scene.attach(env, {
+            id: 'dr-letter',
+            type: 'envelope',
+            address: '给 Dr.\n成都',
+            letter: 'typed',
+            text: '# 给 Dr.\n\n先证明是你。',
+            seed: 12,
+        });
+    });
 }
 
 /**
