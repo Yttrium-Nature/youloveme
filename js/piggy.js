@@ -248,6 +248,9 @@ export async function startPiggy(root, onDone) {
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
 
+    // 调试用：控制台里 __piggy() 可看到猪的坐标和当前按下的键
+    window.__piggy = () => ({ x: state.x, z: state.z, keys: [...keys], t: state.t });
+
     // 触摸/鼠标拖拽：往哪拖就往哪走
     let pointerActive = false;
     let dragX = 0;
