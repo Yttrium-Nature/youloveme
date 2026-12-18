@@ -117,15 +117,47 @@ function sprite(tex, w, h = w) {
 
 /**
  * 读 glb：先 fetch 成 ArrayBuffer 再 parse。
- * 这个项目在 GitHub Pages 上踩过「Image 直连远程 URL 一直挂住」的坑，
- * 所以模型也走 fetch（同源、稳定），不用 GLTFLoader 自带的 XHR 加载。
+ * 这个项目在 GitHub Pages 上踩过「图片/请求卡住不回调」的坑，
+ * 所以这里整条链路都带超时：卡住就重试一次，再卡就抛错让上层退回贴图，
+ * 绝不允许出现「猪和星星都没出现、画面空着」的状态。
  */
 async function loadGlb(url) {
-    const res = await fetch(url, { cache: 'force-cache' });
-    if (!res.ok) throw new Error('glb ' + res.status);
-    const buf = await res.arrayBuffer();
+    const started = performance.now();
+    const dbg = { url, stage: 'fetch', ms: 0, err: '' };
+    window.__glb = dbg;
+
+    const grab = async (opt) => {
+        dbg.stage = 'fetch';
+        const res = await fetch(url, opt);
+        if (!res.ok) throw new Error('glb ' + res.status);
+        dbg.stage = 'buffer';
+        return res.arrayBuffer();
+    };
+
+    let buf = null;
+    try {
+        buf = await Promise.race([
+            grab({ cache: 'force-cache' }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('fetch timeout')), 6000)),
+        ]);
+    } catch (e1) {
+        dbg.err = String(e1 && e1.message);
+        buf = await Promise.race([
+            grab(undefined),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('fetch retry timeout')), 8000)),
+        ]);
+    }
+
+    dbg.stage = 'parse';
+    dbg.bytes = buf.byteLength;
     const loader = new GLTFLoader();
-    return new Promise((resolve, reject) => loader.parse(buf, './assets/models/', resolve, reject));
+    const gltf = await Promise.race([
+        new Promise((resolve, reject) => loader.parse(buf, './assets/models/', resolve, reject)),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('parse timeout')), 8000)),
+    ]);
+    dbg.stage = 'ok';
+    dbg.ms = Math.round(performance.now() - started);
+    return gltf;
 }
 
 /** 把模型按「指定高度」归一化，并把脚底落到 y=0。返回 { model, size } */
@@ -229,7 +261,16 @@ export async function startPiggy(root, onDone) {
     let pigPulse = 0;
     const MODEL_YAW = 0; // 模型自身朝向校正（先按 +Z 处理）
 
+    // 6 秒还没等到模型就先放贴图猪顶班，模型到了再换上（避免空场）
+    const pigFallbackTimer = setTimeout(() => {
+        if (pigModel || !pigSprite || pigSprite.parent) return;
+        pigSprite.position.y = 1.7;
+        pigGroup.add(pigSprite);
+    }, 6000);
+
     loadGlb(PIG_GLB).then((gltf) => {
+        clearTimeout(pigFallbackTimer);
+        if (pigSprite && pigSprite.parent) pigGroup.remove(pigSprite);
         const { model } = normalizeModel(gltf.scene, 3.0);
         model.traverse((o) => {
             if (o.isMesh || o.isSkinnedMesh) {
