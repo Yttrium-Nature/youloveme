@@ -1,10 +1,9 @@
-# 本机私用音乐
+# 背景音乐
 
-想在自己电脑上用某首歌当背景音乐（线上链接不会用到它）：
+线上固定用 `stay-with-me.mp3`（CHANYEOL & Punch《Stay With Me》，由站主自己放进仓库，
+只服务这一个私人圣诞页）。改歌只要把新文件换成同名 `stay-with-me.mp3` 再推一次即可。
 
-1. 把音频文件命名为 `local.mp3`，放在这个文件夹里；
-2. 刷新页面，打开时如果控制台出现 `[audio] 用本机音乐` 就是生效了；
-3. 这个文件被 `.gitignore` 忽略，不会进仓库、不会出现在 GitHub Pages 上。
-
-支持 mp3 / m4a，文件名必须是 `local.mp3`（如果是 m4a，就改名成 `local.mp3` 一般也能播）。
-没有这个文件时，线上会自动用 `dreamy-ambient.mp3`（CC BY 4.0）。
+- `dreamy-ambient.mp3` 是最早那首免费氛围曲（Free Sounds Library，CC BY 4.0），
+  现在不引用了，留着当备用。
+- `index.html` 里 `<audio id="bgm">` 的 src 和 `js/audio.js` 的 `DEFAULT_SRC` 都指向
+  `stay-with-me.mp3`；改歌名的话两处都要改。
