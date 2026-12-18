@@ -6,9 +6,14 @@
  * 目标只有一个：把小猪开到那顆大爱心下面。
  */
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // 本地化的一份 Twemoji（CC-BY 4.0），避免现场去 CDN 拉图导致白屏
 const TWEMOJI = './assets/twemoji/';
+
+// 3D 模型（都是 CC0）：Quaternius 的动画猪 + Quaternius 的星星
+const PIG_GLB = './assets/models/pig.glb';
+const STAR_GLB = './assets/models/star.glb';
 
 const ART = {
     pig: '1f437.svg',
@@ -110,6 +115,35 @@ function sprite(tex, w, h = w) {
     return s;
 }
 
+/**
+ * 读 glb：先 fetch 成 ArrayBuffer 再 parse。
+ * 这个项目在 GitHub Pages 上踩过「Image 直连远程 URL 一直挂住」的坑，
+ * 所以模型也走 fetch（同源、稳定），不用 GLTFLoader 自带的 XHR 加载。
+ */
+async function loadGlb(url) {
+    const res = await fetch(url, { cache: 'force-cache' });
+    if (!res.ok) throw new Error('glb ' + res.status);
+    const buf = await res.arrayBuffer();
+    const loader = new GLTFLoader();
+    return new Promise((resolve, reject) => loader.parse(buf, './assets/models/', resolve, reject));
+}
+
+/** 把模型按「指定高度」归一化，并把脚底落到 y=0。返回 { model, size } */
+function normalizeModel(obj, targetHeight) {
+    obj.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    const size = box.getSize(new THREE.Vector3());
+    const s = targetHeight / Math.max(0.0001, size.y);
+    obj.scale.multiplyScalar(s);
+    obj.updateMatrixWorld(true);
+    const box2 = new THREE.Box3().setFromObject(obj);
+    const c = box2.getCenter(new THREE.Vector3());
+    obj.position.x -= c.x;
+    obj.position.z -= c.z;
+    obj.position.y -= box2.min.y;
+    return { model: obj, size: size.multiplyScalar(s) };
+}
+
 export async function startPiggy(root, onDone) {
     const canvas = document.createElement('canvas');
     canvas.className = 'q-canvas';
@@ -136,13 +170,15 @@ export async function startPiggy(root, onDone) {
     scene.fog = new THREE.Fog(0x0a1730, 90, 330);
 
     const camera = new THREE.PerspectiveCamera(52, root.clientWidth / root.clientHeight, 0.1, 400);
-    camera.position.set(0, 12, 28);
-    camera.lookAt(0, 5, -10);
+    camera.position.set(8, 7, 13);
+    camera.lookAt(0, 3.8, -16);
 
     scene.add(new THREE.AmbientLight(0xbfd4ff, 1.5));
     const moon = new THREE.DirectionalLight(0xfff3d6, 1.6);
     moon.position.set(-18, 30, 8);
     scene.add(moon);
+    // 给雪地补一层冷色天光：不然低多边形模型在地面阴影里会发闷发黑
+    scene.add(new THREE.HemisphereLight(0xf4ecff, 0x93a9c9, 0.9));
 
     // 雪地
     const ground = new THREE.Mesh(
@@ -170,15 +206,76 @@ export async function startPiggy(root, onDone) {
     if (canvas.isConnected === false) return () => {};
     console.info('[piggy] 贴图就绪', !!texPig, !!texHeart, !!texTree);
 
-    // 小猪
+    // ---------- 小猪：Quaternius 的动画猪（CC0） ----------
     const pigGroup = new THREE.Group();
-    const pig = texPig ? sprite(texPig, 3.4) : null;
-    if (pig) {
-        pig.position.y = 1.7;
-        pigGroup.add(pig);
-    }
     pigGroup.position.set(0, 0, 0);
     scene.add(pigGroup);
+
+    // 跟着猪走的一盏暖光：不管它跑到雪地哪一段，身上都不会发黑
+    const pigLight = new THREE.PointLight(0xffe6da, 30, 30, 2);
+    pigLight.position.set(3, 8, 7);
+    pigGroup.add(pigLight);
+
+    // 贴图猪只做兜底：模型挂了也不至于空场
+    const pigSprite = texPig ? sprite(texPig, 3.4) : null;
+
+    let pigModel = null;
+    let mixer = null;
+    let actIdle = null;
+    let actWalk = null;
+    let actRun = null;
+    let pigYaw = 0.62; // 进场时先面朝镜头（atan2(9, 12.5)）
+    let pigBaseScale = 1;
+    let pigPulse = 0;
+    const MODEL_YAW = 0; // 模型自身朝向校正（先按 +Z 处理）
+
+    loadGlb(PIG_GLB).then((gltf) => {
+        const { model } = normalizeModel(gltf.scene, 3.0);
+        model.traverse((o) => {
+            if (o.isMesh || o.isSkinnedMesh) {
+                o.frustumCulled = false; // 骨骼动画会把包围盒算偏，别让它被裁掉
+                o.castShadow = false;
+                if (o.material) {
+                    // Quaternius 的材质在雪地冷光下会发闷，给一点自发光把粉色提起来
+                    o.material.emissive = new THREE.Color(0xffb9a8);
+                    o.material.emissiveIntensity = 0.3;
+                }
+            }
+        });
+        pigModel = model;
+        pigBaseScale = model.scale.x;
+        pigGroup.add(model);
+
+        const clips = gltf.animations || [];
+        if (clips.length) {
+            const pick = (kw) => clips.find((a) => a.name.toLowerCase().includes(kw));
+            mixer = new THREE.AnimationMixer(model);
+            const cIdle = pick('idle_eating') || pick('idle');
+            const cWalk = pick('walk');
+            const cRun = pick('run');
+            if (cIdle) {
+                actIdle = mixer.clipAction(cIdle);
+                actIdle.play();
+                actIdle.setEffectiveWeight(1);
+            }
+            if (cWalk) {
+                actWalk = mixer.clipAction(cWalk);
+                actWalk.play();
+                actWalk.setEffectiveWeight(0);
+            }
+            if (cRun) {
+                actRun = mixer.clipAction(cRun);
+                actRun.play();
+                actRun.setEffectiveWeight(0);
+            }
+        }
+    }).catch((e) => {
+        console.warn('[piggy] 3D 猪加载失败，退回 Twemoji 贴图', e && e.message);
+        if (pigSprite) {
+            pigSprite.position.y = 1.7;
+            pigGroup.add(pigSprite);
+        }
+    });
 
     // 大爱心
     const heartY = 10;
@@ -193,21 +290,21 @@ export async function startPiggy(root, onDone) {
 
     // 爱心底下的一圈光
     const halo = new THREE.Mesh(
-        new THREE.CircleGeometry(16, 48),
-        new THREE.MeshBasicMaterial({ color: 0xff8ab5, transparent: true, opacity: 0.18, depthWrite: false })
+        new THREE.CircleGeometry(11, 48),
+        new THREE.MeshBasicMaterial({ color: 0xff8ab5, transparent: true, opacity: 0.1, depthWrite: false })
     );
     halo.rotation.x = -Math.PI / 2;
     halo.position.set(0, 0.05, heartZ);
     scene.add(halo);
 
-    // 沿路把路标摆出来
+    // 沿路把路标摆出来（压低、往两侧推远，别抢小猪的镜头）
     const pathSprites = [texTree, texGift, texSnowman, texBell, texCandy].filter(Boolean);
     if (pathSprites.length) {
-        for (let z = -6; z > -68; z -= 9) {
+        for (let z = -12; z > -70; z -= 9) {
             for (const side of [-1, 1]) {
                 const tex = pathSprites[Math.floor(Math.random() * pathSprites.length)];
-                const s = sprite(tex, 3 + Math.random() * 1.6);
-                s.position.set(side * (10 + Math.random() * 6), s.scale.y / 2, z + Math.random() * 4);
+                const s = sprite(tex, 1.6 + Math.random() * 1.0);
+                s.position.set(side * (18 + Math.random() * 12), s.scale.y / 2, z + Math.random() * 4);
                 scene.add(s);
             }
         }
@@ -220,6 +317,95 @@ export async function startPiggy(root, onDone) {
             s.position.set((Math.random() - 0.5) * 170, 24 + Math.random() * 34, -20 - Math.random() * 110);
             s.material.opacity = 0.35 + Math.random() * 0.5;
             scene.add(s);
+        }
+    }
+
+    // ---------- 路线上的星星：路过就得到，星星当场消失（纯视觉，不显示数量） ----------
+    const glowCanvas = document.createElement('canvas');
+    glowCanvas.width = glowCanvas.height = 128;
+    {
+        const gc = glowCanvas.getContext('2d');
+        const g = gc.createRadialGradient(64, 64, 0, 64, 64, 64);
+        g.addColorStop(0, 'rgba(255,240,190,0.95)');
+        g.addColorStop(0.35, 'rgba(255,214,120,0.55)');
+        g.addColorStop(1, 'rgba(255,190,90,0)');
+        gc.fillStyle = g;
+        gc.fillRect(0, 0, 128, 128);
+    }
+    const glowTex = new THREE.CanvasTexture(glowCanvas);
+    glowTex.colorSpace = THREE.SRGBColorSpace;
+
+    const glowSprite = (size, opacity) => {
+        const s = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: glowTex,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            opacity,
+        }));
+        s.scale.set(size, size, 1);
+        return s;
+    };
+
+    // 星星就摆在「跑到爱心底下」这条路上：先左右轻微摆，最后收进爱心正下方
+    const STAR_LINE = [
+        [-2.2, -8], [2.0, -12.5], [-1.6, -17], [2.4, -21.5],
+        [-2.0, -26], [1.6, -30.5], [0, -35],
+    ];
+    const stars = [];
+    const sparks = [];
+    let starTemplate = null;
+
+    loadGlb(STAR_GLB).then((gltf) => {
+        const inner = gltf.scene;
+        inner.traverse((o) => {
+            if (o.isMesh) {
+                o.frustumCulled = false;
+                if (o.material) {
+                    o.material.emissive = new THREE.Color(0xffcf5c);
+                    o.material.emissiveIntensity = 0.6;
+                    o.material.roughness = 0.35;
+                    o.material.metalness = 0.1;
+                }
+            }
+        });
+        const { model, size } = normalizeModel(inner, 1.55);
+        model.position.y -= size.y * 0.5; // 让星心对着悬挂点
+        starTemplate = model;
+        buildStars();
+    }).catch((e) => console.warn('[piggy] 星星模型加载失败', e && e.message));
+
+    function buildStars() {
+        STAR_LINE.forEach(([x, z], i) => {
+            const g = new THREE.Group();
+            g.add(starTemplate.clone(true));
+            g.add(glowSprite(2.6, 0.4));
+            g.position.set(x, 2.3, z);
+            g.userData = { phase: i * 0.9, taken: false, t0: 0 };
+            scene.add(g);
+            stars.push(g);
+        });
+    }
+
+    function takeStar(s) {
+        s.userData.taken = true;
+        s.userData.t0 = performance.now();
+        pigPulse = 1;
+        const now0 = performance.now();
+        for (let k = 0; k < 10; k++) {
+            const p = glowSprite(0.85, 0.95);
+            p.position.copy(s.position);
+            scene.add(p);
+            const a = (k / 10) * Math.PI * 2 + Math.random() * 0.6;
+            const sp = 3.2 + Math.random() * 4.2;
+            sparks.push({
+                s: p,
+                vx: Math.cos(a) * sp,
+                vy: 1.6 + Math.random() * 3.2,
+                vz: Math.sin(a) * sp,
+                t0: now0,
+                life: 520,
+            });
         }
     }
 
@@ -264,7 +450,13 @@ export async function startPiggy(root, onDone) {
 
     // 控制（按键监听已在进场时挂好，这里只留调试钩子）
     // 调试用：控制台里 __piggy() 可看到猪的坐标和当前按下的键
-    window.__piggy = () => ({ x: state.x, z: state.z, keys: [...keys], t: state.t });
+    window.__piggy = () => ({
+        x: state.x,
+        z: state.z,
+        keys: [...keys],
+        t: state.t,
+        starsLeft: stars.filter((s) => !s.userData.taken).length,
+    });
 
     // 触摸/鼠标拖拽：往哪拖就往哪走
     let pointerActive = false;
@@ -291,13 +483,25 @@ export async function startPiggy(root, onDone) {
     let last = performance.now();
     const clock = new THREE.Clock();
 
+    // 机位跟着画幅走：竖屏手机横向视场窄，侧移和距离都要收，不然猪会跑到画面外
+    const cam = { side: 8, up: 7, back: 13, ahead: 16 };
+
     function resize() {
         const w = root.clientWidth;
         const h = root.clientHeight;
         if (!w || !h) return;
         renderer.setSize(w, h);
-        camera.aspect = w / h;
+        const aspect = w / h;
+        camera.aspect = aspect;
+        camera.fov = aspect < 0.85 ? 64 : 52;
         camera.updateProjectionMatrix();
+
+        const pull = Math.min(1.6, Math.max(1, 1.45 / Math.max(0.4, aspect)));
+        const sideK = Math.min(1, aspect / 1.55);
+        cam.side = 8 * sideK;
+        cam.back = 13 * pull;
+        cam.ahead = 16 * pull;
+        cam.up = 7 + (pull - 1) * 3;
     }
     window.addEventListener('resize', resize);
 
@@ -335,19 +539,110 @@ export async function startPiggy(root, onDone) {
         state.x = Math.max(-26, Math.min(26, state.x));
         state.z = Math.max(heartZ + 2, Math.min(6, state.z));
 
-        // 小猪朝行进方向轻微倾斜
-        pigGroup.position.set(state.x, Math.abs(Math.sin(state.t * 9)) * 0.5, state.z);
-        if (pig) {
+        // 小猪：朝向 + 步态 + 落地弹跳
+        const spd = Math.hypot(state.vx, state.vz);
+        pigGroup.position.set(state.x, pigModel ? 0 : Math.abs(Math.sin(state.t * 9)) * 0.5, state.z);
+
+        if (pigModel) {
+            // 走着就朝行进方向；站住不动就转过来看着你（不然只能看见一个屁股）
+            if (spd > 0.9) {
+                const target = Math.atan2(state.vx, state.vz) + MODEL_YAW;
+                let d = target - pigYaw;
+                while (d > Math.PI) d -= Math.PI * 2;
+                while (d < -Math.PI) d += Math.PI * 2;
+                pigYaw += d * Math.min(1, dt * 9);
+            } else {
+                const target = Math.atan2(
+                    camera.position.x - state.x,
+                    camera.position.z - state.z
+                ) + MODEL_YAW;
+                let d = target - pigYaw;
+                while (d > Math.PI) d -= Math.PI * 2;
+                while (d < -Math.PI) d += Math.PI * 2;
+                pigYaw += d * Math.min(1, dt * 3.2);
+            }
+            pigModel.rotation.y = pigYaw;
+
+            // idle / walk / run 三态按速度交叉淡入
+            if (mixer) {
+                const runW = Math.min(1, Math.max(0, (spd - 8) / 16));
+                const walkW = spd > 1.2 ? 1 - runW : 0;
+                const idleW = spd > 1.2 ? 0 : 1;
+                if (actIdle) actIdle.setEffectiveWeight(idleW);
+                if (actWalk) {
+                    actWalk.setEffectiveWeight(walkW);
+                    actWalk.timeScale = Math.max(0.7, Math.min(1.9, spd / 5));
+                }
+                if (actRun) {
+                    actRun.setEffectiveWeight(runW);
+                    actRun.timeScale = Math.max(0.8, Math.min(1.7, spd / 20));
+                }
+                mixer.update(dt);
+            }
+
+            // 吃到星星时轻轻一弹
+            if (pigPulse > 0) {
+                pigPulse = Math.max(0, pigPulse - dt * 3.4);
+                const k = 1 + Math.sin((1 - pigPulse) * Math.PI) * 0.08;
+                pigModel.scale.setScalar(pigBaseScale * k);
+            } else if (pigModel.scale.x !== pigBaseScale) {
+                pigModel.scale.setScalar(pigBaseScale);
+            }
+        } else if (pigSprite) {
             const lean = Math.max(-0.32, Math.min(0.32, state.vx * 0.016));
-            pig.material.rotation = -lean;
-            pig.position.y = 1.7 + Math.sin(state.t * 9) * 0.12;
+            pigSprite.material.rotation = -lean;
+            pigSprite.position.y = 1.7 + Math.sin(state.t * 9) * 0.12;
         }
 
-        // 相机跟随
-        camera.position.x += (state.x * 0.55 - camera.position.x) * 3.2 * dt;
-        camera.position.y += (12 - camera.position.y) * 2.4 * dt;
-        camera.position.z += (state.z + 27 - camera.position.z) * 3.2 * dt;
-        camera.lookAt(state.x * 0.4, 5.2, state.z - 12);
+        // 星星：吸附 → 拾取 → 旋着缩没
+        for (const s of stars) {
+            if (s.userData.taken) {
+                const p = (now - s.userData.t0) / 240;
+                s.quaternion.copy(camera.quaternion);
+                s.rotateZ(state.t * 9);
+                s.scale.setScalar(Math.max(0.01, 1 + p * 0.7 - p * p * 1.9));
+                if (p >= 1) s.visible = false;
+                continue;
+            }
+            const dx = state.x - s.position.x;
+            const dz = state.z - s.position.z;
+            const d = Math.hypot(dx, dz);
+            if (d < 3.2) {
+                takeStar(s);
+                continue;
+            }
+            if (d < 6.5) {
+                // 走近了星星朝猪飘一点，避免手快漏星
+                s.position.x += dx * 0.12;
+                s.position.z += dz * 0.12;
+            }
+            s.position.y = 2.3 + Math.sin(state.t * 2.2 + s.userData.phase) * 0.22;
+            s.quaternion.copy(camera.quaternion); // 始终面向镜头，平星不会转到看不见
+            s.rotateZ(state.t * 1.6 + s.userData.phase);
+        }
+
+        // 吃掉星星时炸开的那把光点
+        for (let i = sparks.length - 1; i >= 0; i--) {
+            const k = sparks[i];
+            const p = (now - k.t0) / k.life;
+            if (p >= 1) {
+                scene.remove(k.s);
+                sparks.splice(i, 1);
+                continue;
+            }
+            k.s.position.x += k.vx * dt;
+            k.s.position.y += k.vy * dt;
+            k.s.position.z += k.vz * dt;
+            k.vy -= 6 * dt;
+            k.s.material.opacity = 0.95 * (1 - p);
+            k.s.scale.setScalar(0.9 * (1 - p * 0.72));
+        }
+
+        // 相机跟随：明显偏到右侧，走成 3/4 侧后方视角，能看到猪的脸和卷尾巴
+        camera.position.x += (state.x + cam.side - camera.position.x) * 3.0 * dt;
+        camera.position.y += (cam.up - camera.position.y) * 2.4 * dt;
+        camera.position.z += (state.z + cam.back - camera.position.z) * 3.4 * dt;
+        camera.lookAt(state.x * 0.5, 3.8, state.z - cam.ahead);
 
         // 爱心跳动
         const beat = 1 + Math.sin(state.t * 2.6) * 0.045;
