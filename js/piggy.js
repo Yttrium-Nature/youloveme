@@ -23,18 +23,31 @@ const ART = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 进场前预取好的 SVG 二进制，小猪关卡直接拿它解码，不再现场等网络。 */
+const svgCache = new Map();
+
 /** 取 SVG 二进制；网络抖一下会重试三次，仍失败返回 null。 */
 async function fetchSvg(file) {
+    if (svgCache.has(file)) return svgCache.get(file);
     for (let i = 0; i < 3; i++) {
         try {
             const res = await fetch(TWEMOJI + file, { cache: 'force-cache' });
-            if (res.ok) return await res.blob();
+            if (res.ok) {
+                const blob = await res.blob();
+                svgCache.set(file, blob);
+                return blob;
+            }
         } catch (e) {
             // 忽略，走重试
         }
         await sleep(200 + i * 300);
     }
     return null;
+}
+
+/** 在密码门那几秒里把图先取回来缓存，小猪一进场就有图可用。 */
+export function preloadPiggy() {
+    return Promise.all(Object.values(ART).map((f) => fetchSvg(f).catch(() => null)));
 }
 
 /** 用 createImageBitmap 解码；不支持或失败时退回 Image + objectURL。 */
@@ -140,18 +153,19 @@ export async function startPiggy(root, onDone) {
     ground.position.z = -120;
     scene.add(ground);
 
-    // 贴图
+    // 贴图：最多等 9 秒，等不到的装饰直接不画，绝不让关卡停在空场
+    const texAll = Promise.all([
+        svgTexture(ART.pig, 256),
+        svgTexture(ART.heart, 320),
+        svgTexture(ART.tree, 256),
+        svgTexture(ART.gift, 256),
+        svgTexture(ART.snowman, 256),
+        svgTexture(ART.bell, 256),
+        svgTexture(ART.candy, 256),
+        svgTexture(ART.star, 192),
+    ]);
     const [texPig, texHeart, texTree, texGift, texSnowman, texBell, texCandy, texStar] =
-        await Promise.all([
-            svgTexture(ART.pig, 256),
-            svgTexture(ART.heart, 320),
-            svgTexture(ART.tree, 256),
-            svgTexture(ART.gift, 256),
-            svgTexture(ART.snowman, 256),
-            svgTexture(ART.bell, 256),
-            svgTexture(ART.candy, 256),
-            svgTexture(ART.star, 192),
-        ]);
+        (await Promise.race([texAll, sleep(9000).then(() => [])])) || [];
 
     if (canvas.isConnected === false) return () => {};
     console.info('[piggy] 贴图就绪', !!texPig, !!texHeart, !!texTree);

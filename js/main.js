@@ -13,6 +13,7 @@ import { initDemo, isDemoMode, updateDemo } from './demo.js';
 import { particleSystem } from './particle.js';
 import { initGate } from './gate.js';
 import { startQuest } from './quest.js';
+import { preloadPiggy } from './piggy.js';
 import { initAudio } from './audio.js';
 
 function boot() {
@@ -38,6 +39,9 @@ function boot() {
     hideLoader();
 
     loadInitialPhotos();
+
+    // 用户还在密码门那几秒里，先把小猪关要用的图取进缓存
+    preloadPiggy();
 
     if (isDemoMode()) return;
 
