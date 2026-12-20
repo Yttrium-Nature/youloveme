@@ -934,6 +934,18 @@ body.stage-ready #sign { opacity: 1; }
     transition: opacity .6s ease;
 }
 
+/* 落款那场烟花（fireworks-js）：压在 3D 画布上、落款字下面 */
+#fireworks {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.2s ease;
+}
+#fireworks.on { opacity: 1; }
+#fireworks canvas { display: block; }
+
 
 
 /* --- 背景音乐的开关，安静地待在右上角 --- */

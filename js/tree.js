@@ -6,14 +6,18 @@
  * 这是中低端设备能跑满帧的关键。
  */
 import * as THREE from 'three';
+// three 官方示例里的镜头光晕（和 OrbitControls 同一个仓库，MIT）
+import { Lensflare, LensflareElement } from 'three/addons/objects/Lensflare.js';
 // anime.js v4（MIT）只用来做「最后一瓢」那下弹性收尾
 import { animate } from '../assets/vendor/anime.esm.js';
 import { CONFIG } from './config.js';
 import { mainGroup, camera, clock } from './scene.js';
 import { Particle, particleSystem, registerInstancedMesh } from './particle.js';
 import { createCaneTexture } from './utils.js';
+import { beatPulse } from './beat.js';
 
 let star = null;
+let flare = null;
 
 /**
  * 生长裁剪面（three 自带的 clippingPlanes）。
@@ -109,6 +113,7 @@ export function createTree() {
 
     star = createStar();
     mainGroup.add(star);
+    createStarFlare();
 }
 
 /** 按权重把 total 个名额分配给各种装饰物。 */
@@ -146,8 +151,45 @@ export function updateStar() {
 
     star.lookAt(camera.position);
 
-    // 轻微的明暗呼吸，让树顶不至于死板
-    star.material.emissiveIntensity = 1.0 + 0.35 * Math.sin(clock.elapsedTime * 1.6);
+    const beat = beatPulse();
+
+    // 轻微的明暗呼吸，让树顶不至于死板；音乐在放时再叠一层跟着鼓点的闪
+    star.material.emissiveIntensity = 1.0 + 0.3 * Math.sin(clock.elapsedTime * 1.6) + beat * 0.55;
+    star.scale.setScalar(1 + beat * 0.04);
+}
+
+/**
+ * 树顶的镜头光晕。
+ *
+ * 用的是 three 官方示例里那套 Lensflare（贴图也是 three 仓库自带的 lensflare0 / 3），
+ * 挂在一盏零功率的 PointLight 上 —— 它只负责定位，不参与照明。
+ * 默认关着：第 4 关浇水时树是「裁剪出来的」，光晕不认裁剪面，
+ * 会悬在半空，所以要等树长成之后才打开。
+ */
+function createStarFlare() {
+    if (CONFIG.activeQuality === 'low') return; // 每帧有一次显存回读，低配档不要
+
+    const loader = new THREE.TextureLoader();
+    const texMain = loader.load('./assets/textures/lensflare/lensflare0.png');
+    texMain.colorSpace = THREE.SRGBColorSpace;
+
+    const anchor = new THREE.PointLight(0xffffff, 0, 0);
+    anchor.position.copy(star.position);
+
+    flare = new Lensflare();
+    // 只留星星本身那一层光。官方示例里那几颗「远端鬼影」是沿「光源—画面中心」
+    // 这条轴排开的，而我们的星星正好在画面中线上，挂上去会在树中央拉出一条竖光，
+    // 看起来像划痕，所以只保留 distance=0 的主光斑。
+    flare.addElement(new LensflareElement(texMain, 340, 0, new THREE.Color(0xffd27a)));
+    flare.visible = false;
+
+    anchor.add(flare);
+    mainGroup.add(anchor);
+}
+
+/** 亮起 / 收起树顶的光晕（第 4 关长成之后才开）。 */
+export function setFlare(on) {
+    if (flare) flare.visible = !!on;
 }
 
 function createStar() {

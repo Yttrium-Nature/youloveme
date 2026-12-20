@@ -112,14 +112,13 @@ const GROW_STEPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 
 async function growStage() {
     const g = await treeGroup();
-    if (g) g.scale.setScalar(1);
 
-    // 树是真的「从下往上长」：three 自带的裁剪面停在树根，
-    // 一瓢往上推一截，而不是把整棵树整体放大。
+    // 顺序很重要：先把裁剪面按到树根，再把 mainGroup 放大回 1。
+    // 反过来（旧写法）就会有一两帧是「满尺寸 + 没裁剪」= 完整的大树闪一下。
     const tree = await import('./tree.js');
     const span = tree.TREE_TOP - tree.TREE_BOTTOM;
-    // 开场只露树根那一小截，别让屏幕空着
     tree.setGrowClip(tree.TREE_BOTTOM + span * 0.03);
+    if (g) g.scale.setScalar(1);
 
     const el = await makeStage('q-clear q-grow', `
         <button class="q-drop" type="button" aria-label="浇水">
@@ -156,8 +155,10 @@ async function growStage() {
         });
     });
 
-    // 长成之后把裁剪面撤掉，后面几关的缩放/位移就都正常了
+    // 长成之后把裁剪面撤掉，后面几关的缩放/位移就都正常了；
+    // 同时点亮树顶的镜头光晕（长成之前它不认裁剪面，会悬在半空）
     tree.setGrowClip(999);
+    tree.setFlare(true);
 
     closeStage(el);
     await wait(620);
@@ -239,6 +240,26 @@ async function starStage() {
 
 /* ---------------- 5. 比心点灯 ---------------- */
 
+/**
+ * 点灯那一下的亮度：直接把 pmndrs/postprocessing 的 BloomEffect.intensity 抬上去再落回。
+ * 这是已经装好的库自带的能力，没有多写任何新效果，只是把参数动了一下。
+ */
+async function pulseBloom(peak = 1.7, ms = 1700) {
+    const { postBloom } = await import('./scene.js');
+    if (!postBloom) return;
+
+    const base = postBloom.intensity;
+    const t0 = performance.now();
+    const step = () => {
+        const p = Math.min(1, (performance.now() - t0) / ms);
+        const k = p < 0.16 ? p / 0.16 : Math.max(0, 1 - (p - 0.16) / 0.84);
+        postBloom.intensity = base + (peak - base) * k;
+        if (p < 1) requestAnimationFrame(step);
+        else postBloom.intensity = base;
+    };
+    step();
+}
+
 async function heartStage() {
     const el = await makeStage('q-clear q-heart', `
         <div class="q-ring">
@@ -276,6 +297,7 @@ async function heartStage() {
             if (p >= 1 && !lit) {
                 lit = true;
                 el.classList.add('q-lit');
+                pulseBloom(1.15, 1400);
                 cancelAnimationFrame(raf);
                 setTimeout(resolve, 1600);
                 return;
@@ -656,6 +678,59 @@ async function giftStage() {
 
 /* ---------------- 9. 落款 ---------------- */
 
+/**
+ * 落款那一下的烟花：fireworks-js 2.10.8（MIT，crashmax-dev）。
+ * 它自己带一块透明底的 canvas，只画火星 —— 树还透得出来。
+ * sound 必须显式关掉：整站不要音效。
+ */
+const FIREWORKS_OPTIONS = {
+    hue: { min: 30, max: 50 },       // 香槟金 / 暖橙这一段，别放成迪斯科
+    rocketsPoint: { min: 16, max: 84 },
+    intensity: 12,                    // 自动发射的密度：约莫一秒一朵，不抢戏
+    explosion: 6,
+    particles: 80,
+    traceLength: 3,
+    traceSpeed: 10,
+    decay: { min: 0.012, max: 0.026 },
+    gravity: 1.4,
+    friction: 0.95,
+    acceleration: 1.03,
+    opacity: 0.34,                    // 拖尾留得久一点，才是「慢慢散开」而不是「一闪即灭」
+    brightness: { min: 55, max: 80 },
+    lineStyle: 'round',
+    mouse: { click: false, move: false, max: 1 },
+    delay: { min: 30, max: 60 },
+    sound: { enabled: false },
+    autoresize: true,
+};
+
+/** 放一场，到点自己收干净（div 和 canvas 都删掉，不留后患）。 */
+async function startFireworks(ms = 12000) {
+    try {
+        const { Fireworks } = await import('../assets/vendor/fireworks.esm.js');
+
+        let layer = document.getElementById('fireworks');
+        if (!layer) {
+            layer = document.createElement('div');
+            layer.id = 'fireworks';
+            document.body.appendChild(layer);
+        }
+        void layer.offsetWidth;          // 先让 div 有尺寸，库建 canvas 时才好量
+        layer.classList.add('on');
+
+        const fw = new Fireworks(layer, FIREWORKS_OPTIONS);
+        fw.start();
+
+        setTimeout(() => {
+            layer.classList.remove('on');
+            try { fw.stop(true); } catch { /* 已经停了 */ }
+            setTimeout(() => layer.remove(), 1200);
+        }, ms);
+    } catch (err) {
+        console.warn('[quest] 烟花没放起来，落款照旧', err);
+    }
+}
+
 async function signStage() {
     const g = await treeGroup();
     if (g) {
@@ -673,6 +748,7 @@ async function signStage() {
     `);
 
     ensureRoot().classList.add('q-final');
+    startFireworks();
 }
 
 /* ---------------- 主流程 ---------------- */
@@ -702,10 +778,33 @@ async function run() {
     window.dispatchEvent(new CustomEvent('quest:done'));
 }
 
+/**
+ * 把树先「按」成只有树根那一小截。
+ *
+ * 前几关的幕布、流体画布淡出的时候都是半透明的，只要树在那几帧里是完整形态就会穿帮。
+ * 所以不等第 4 关开场：一进关卡就把裁剪面停在树根，后面无论哪一层淡出，
+ * 露出来的都只是树根。
+ */
+async function stubTree() {
+    try {
+        const tree = await import('./tree.js');
+        const span = tree.TREE_TOP - tree.TREE_BOTTOM;
+        tree.setGrowClip(tree.TREE_BOTTOM + span * 0.03);
+    } catch (err) {
+        console.warn('[quest] 树裁剪面没设上', err);
+    }
+}
+
 export function startQuest() {
     preloadHands();
     // 许愿字要用马善政那套字体，提前拉进缓存，别等许愿那一关再站在那儿转圈
     fetch(WISH_FONT).catch(() => {});
+
+    stubTree();
+
+    // 让树跟着歌呼吸：整首歌解码一次算出 BPM，算不出来就退回自己那条正弦
+    import('./beat.js').then((m) => m.initBeat()).catch(() => {});
+
     run();
 }
 
