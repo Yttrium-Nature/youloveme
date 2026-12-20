@@ -21,3 +21,13 @@ https://fonts.google.com/specimen/Ma+Shan+Zheng），只下到本地，运行时
 
 在 `css/style.css` 里两者被合并成同一个家族名 `LetterScript`，用 `unicode-range`
 让拉丁走花体、汉字落到行书，这样 crumple 的 canvas 只认一个字体名也能两种字形都有。
+
+## 第 8 关许愿字用的完整版
+
+| 文件 | 用途 | 许可 |
+| --- | --- | --- |
+| `MaShanZheng-Regular.ttf` | troika-three-text 生成 SDF 文字（许愿那串绕树的字） | SIL Open Font License 1.1（`OFL-MaShanZheng.txt`） |
+
+许愿的内容是当场输入的，没法预先裁子集，所以这里是**完整字表**的 ttf（5.8 MB，约 6700 字），
+同样取自 Google Fonts 仓库（google/fonts，`ofl/mashanzheng`）。
+troika 会把它丢进 worker 里解析一次，之后每个字的 SDF 复用。

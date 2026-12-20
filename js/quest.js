@@ -6,6 +6,7 @@
  * 树本身来自 Timo8848/gesture-Christmas_tree-3d_with_photo（MIT）—— 没有一笔是手绘的。
  */
 import * as THREE from 'three';
+import { CONFIG } from './config.js';
 import { startPiggy } from './piggy.js';
 import { startFluid } from './fluid.js';
 import { startHandTracking, preloadHands } from './hands.js';
@@ -111,7 +112,14 @@ const GROW_STEPS = [0.1, 0.2, 0.3, 0.4, 0.5];
 
 async function growStage() {
     const g = await treeGroup();
-    if (g) g.scale.setScalar(0.08);
+    if (g) g.scale.setScalar(1);
+
+    // 树是真的「从下往上长」：three 自带的裁剪面停在树根，
+    // 一瓢往上推一截，而不是把整棵树整体放大。
+    const tree = await import('./tree.js');
+    const span = tree.TREE_TOP - tree.TREE_BOTTOM;
+    // 开场只露树根那一小截，别让屏幕空着
+    tree.setGrowClip(tree.TREE_BOTTOM + span * 0.03);
 
     const el = await makeStage('q-clear q-grow', `
         <button class="q-drop" type="button" aria-label="浇水">
@@ -129,16 +137,12 @@ async function growStage() {
             clicks += 1;
 
             if (clicks <= GROW_STEPS.length) {
-                // 一瓢一成
-                if (g) g.scale.setScalar(GROW_STEPS[clicks - 1]);
+                // 一瓢一成，裁剪面往上挪
+                tree.growTo(tree.TREE_BOTTOM + span * GROW_STEPS[clicks - 1], 520);
             } else {
-                // 最后一瓢：直接窜成一棵完整的树
-                if (g) {
-                    g.scale.setScalar(1.24);
-                    setTimeout(() => { if (g) g.scale.setScalar(1.06); }, 240);
-                    setTimeout(() => { if (g) g.scale.setScalar(1); }, 430);
-                }
-                setTimeout(resolve, 1150);
+                // 最后一瓢：一口气窜到树顶，弹性收尾（anime.js 的 outElastic）
+                tree.growTo(tree.TREE_TOP, 900, true);
+                setTimeout(resolve, 1250);
             }
 
             btn.classList.remove('q-pop');
@@ -151,6 +155,9 @@ async function growStage() {
             if (e.target === el) water(e);
         });
     });
+
+    // 长成之后把裁剪面撤掉，后面几关的缩放/位移就都正常了
+    tree.setGrowClip(999);
 
     closeStage(el);
     await wait(620);
@@ -300,6 +307,25 @@ async function heartStage() {
 
 /* ---------------- 6. 挂饰 ---------------- */
 
+/** Twemoji 的 SVG 只有 36px，直接当纹理会糊；先画成 256px 位图。 */
+function twemojiTexture(name, size = 256) {
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = size;
+            c.height = size;
+            c.getContext('2d').drawImage(img, 0, 0, size, size);
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 4;
+            resolve(tex);
+        };
+        img.onerror = () => resolve(null);
+        img.src = art(name);
+    });
+}
+
 async function ornamentStage() {
     const items = ['1f514', '1f36c', '1f381'];
     const el = await makeStage('q-clear q-orn', `
@@ -311,8 +337,41 @@ async function ornamentStage() {
     const tray = el.querySelector('.q-tray');
     let placed = 0;
 
+    const [scene, photos, tree] = await Promise.all([
+        import('./scene.js'),
+        import('./photos.js'),
+        import('./tree.js'),
+    ]);
+    const { camera, mainGroup } = scene;
+
+    // 一颗看不见的锥体，尺寸就是树身：拖到哪里，就用它接住落点
+    const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(CONFIG.particles.treeRadius, CONFIG.particles.treeHeight, 32),
+        new THREE.MeshBasicMaterial({ visible: false })
+    );
+    mainGroup.add(cone);
+
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+
+    /** 把屏幕坐标打到树面上，返回 mainGroup 的局部坐标；没打到树就返回 null。 */
+    const hitTree = (x, y) => {
+        ndc.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+        mainGroup.updateMatrixWorld(true);
+        raycaster.setFromCamera(ndc, camera);
+        const hit = raycaster.intersectObject(cone, false)[0];
+        if (!hit) return null;
+
+        const local = mainGroup.worldToLocal(hit.point.clone());
+        const out = new THREE.Vector3(local.x, 0, local.z);
+        if (out.lengthSq() < 1e-4) out.set(0, 0, 1);
+        return local.add(out.normalize().multiplyScalar(0.5));
+    };
+    // 调试用：控制台里可以 __ornHit(x, y) 看某个屏幕点打没打到树上
+    window.__ornHit = hitTree;
+
     await new Promise((resolve) => {
-        el.querySelectorAll('.q-orn-item').forEach((item) => {
+        el.querySelectorAll('.q-tray .q-orn-item').forEach((item) => {
             let dragging = false;
             let offX = 0;
             let offY = 0;
@@ -338,14 +397,15 @@ async function ornamentStage() {
                 dragging = false;
                 item.classList.remove('q-dragging');
 
-                const inTree = e.clientY < window.innerHeight * 0.72 && e.clientY > window.innerHeight * 0.12;
-                if (inTree) {
+                const pos = hitTree(e.clientX, e.clientY);
+                if (pos) {
+                    // 真的挂到树上：这一件交给 3D，托盘里那一件就撤掉
+                    twemojiTexture(item.dataset.n).then((tex) => {
+                        if (tex) photos.addOrnamentToScene(tex, pos);
+                    });
                     item.classList.add('q-hung');
-                    item.style.left = `${e.clientX - offX}px`;
-                    item.style.top = `${e.clientY - offY}px`;
-                    item.style.pointerEvents = 'none';
-                    // 挂上去就从托盘里挪出来，托盘那一排会一件件变少，最后整条退场
-                    el.appendChild(item);
+                    item.remove();
+
                     placed += 1;
                     if (placed >= items.length) {
                         tray.classList.add('q-tray-done');
@@ -366,42 +426,49 @@ async function ornamentStage() {
         });
     });
 
+    tree.setGrowClip(999);
+    mainGroup.remove(cone);
+    cone.geometry.dispose();
+    cone.material.dispose();
+
     closeStage(el);
     await wait(600);
 }
 
 /* ---------------- 7. 许愿：文字绕树 ---------------- */
 
-function textTexture(str) {
-    const size = 96;
-    const pad = 26;
-    const font = `700 ${size}px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif`;
-    const probe = document.createElement('canvas').getContext('2d');
-    probe.font = font;
-    const tw = Math.ceil(probe.measureText(str).width);
+/**
+ * 许愿字用 troika-three-text（MIT）的 SDF 文字，不再是贴在镜头上的 canvas 贴图 ——
+ * 这样字是真的待在三维里：远处会变小、会被树挡住，最后一个字也是「进到树里」消失的。
+ * 字体沿用信纸上那套马善政（OFL）。
+ */
+const WISH_FONT = './assets/fonts/MaShanZheng-Regular.ttf';
+let troikaModule = null;
+const troika = () => (troikaModule ||= import('../assets/vendor/troika-three-text.esm.js'));
 
-    const c = document.createElement('canvas');
-    c.width = tw + pad * 2;
-    c.height = size + pad * 2;
-    const ctx = c.getContext('2d');
-    ctx.font = font;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(255, 190, 110, .95)';
-    ctx.shadowBlur = 20;
-    ctx.fillStyle = '#fff0c8';
-    ctx.fillText(str, c.width / 2, c.height / 2);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#fffbf2';
-    ctx.fillText(str, c.width / 2, c.height / 2);
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    return { tex, aspect: c.width / c.height };
+/**
+ * troika 这一版的 sync() / preloadFont() 只走回调、不返回 Promise，
+ * 传空回调会在内部 SDF 那一步抛 "callback is not a function"，所以统一包一层。
+ */
+function troikaReady(start, ms = 6000) {
+    return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            resolve();
+        };
+        try {
+            start(finish);
+        } catch (err) {
+            console.warn('[quest] troika 排版失败', err);
+            finish();
+        }
+        setTimeout(finish, ms);
+    });
 }
 
-/** 把一句话拆成两字一片，串成一条螺旋，从树底一路转到树顶消失。 */
+/** 一句话拆成单字，串成一条螺旋，从树底一路转到树顶消失。 */
 async function flyWish(text) {
     const mod = await import('./scene.js');
     const parent = mod.mainGroup;
@@ -410,8 +477,7 @@ async function flyWish(text) {
         return;
     }
 
-    const chars = [...text];
-    const chunks = chars.slice(0, 16);
+    const chars = [...text].slice(0, 16);
 
     const H = 19;         // 螺旋从树根爬到树顶的高度
     const R = 7.4;        // 树根处的盘旋半径
@@ -420,24 +486,30 @@ async function flyWish(text) {
     const SPACING = 1.12; // 相邻两片之间沿螺旋隔开多远
     const START_Y = -2.6;
 
+    const { Text, preloadFont } = await troika();
+    await troikaReady((cb) => preloadFont({ font: WISH_FONT, characters: chars.join('') }, cb));
+
     const group = new THREE.Group();
     const bits = [];
 
-    chunks.forEach((chunk, i) => {
-        const { tex, aspect } = textTexture(chunk);
-        const mat = new THREE.SpriteMaterial({
-            map: tex,
-            transparent: true,
-            depthWrite: false,
-            depthTest: false,
-            blending: THREE.AdditiveBlending,
-        });
-        const sp = new THREE.Sprite(mat);
-        const h = 2.05;
-        sp.scale.set(h * aspect, h, 1);
-        group.add(sp);
-        bits.push({ sp, tex, mat, offset: i * SPACING });
-    });
+    await Promise.all(chars.map(async (ch, i) => {
+        const t = new Text();
+        t.text = ch;
+        t.font = WISH_FONT;
+        t.fontSize = 2.4;
+        t.color = '#fff8e6';
+        t.outlineWidth = 0.09;       // 单位是 fontSize 的比例
+        t.outlineColor = '#ff9a3c';
+        t.anchorX = 'center';
+        t.anchorY = 'middle';
+        t.material.transparent = true;
+        t.material.depthWrite = false;
+        t.material.depthTest = false;   // 绕到树背面也还看得见，跟原来 Sprite 的行为一致
+        t.material.blending = THREE.NormalBlending;
+        group.add(t);
+        await troikaReady((cb) => t.sync(cb));
+        bits.push({ sp: t, mat: t.material, offset: i * SPACING });
+    }));
 
     parent.add(group);
 
@@ -478,10 +550,7 @@ async function flyWish(text) {
     });
 
     parent.remove(group);
-    bits.forEach((b) => {
-        b.sp.material.dispose();
-        b.tex.dispose();
-    });
+    bits.forEach((b) => b.sp.dispose());
 }
 
 async function wishStage() {
@@ -518,6 +587,39 @@ async function wishStage() {
 
 /* ---------------- 8. 砸礼物盒 ---------------- */
 
+/**
+ * canvas-confetti（ISC）自带三种形状：star / circle / square。
+ * 1.9.4 里只有 shapeFromPath 与 shapeFromText，没有 shapeFromImage，
+ * 单色描边也放不下 Twemoji 的多色，所以这里就用库原本的形状，
+ * 只把颜色换成站点这套香槟金 / 红 / 松绿。
+ */
+const GIFT_CONFETTI = {
+    shapes: ['star', 'circle', 'square'],
+    colors: ['#ffd76a', '#ffcf8a', '#ff5d5d', '#7fe3b0', '#fff6e0'],
+    scalar: 1.35,
+    ticks: 210,
+    gravity: 0.9,
+    decay: 0.92,
+    zIndex: 240,
+    disableForReducedMotion: true,
+};
+
+/** 没有 canvas-confetti 时的旧做法，兜底用，保证盒子点得开。 */
+function fallbackBits(el) {
+    for (let i = 0; i < 26; i++) {
+        const bit = document.createElement('img');
+        bit.className = 'q-confetti';
+        bit.src = art(i % 3 === 0 ? '2b50' : i % 3 === 1 ? '1f36c' : '1f514');
+        bit.style.setProperty('--ax', `${(Math.random() - 0.5) * 620}px`);
+        bit.style.setProperty('--ay', `${-180 - Math.random() * 420}px`);
+        bit.style.setProperty('--rt', `${(Math.random() - 0.5) * 720}deg`);
+        bit.style.left = '50%';
+        bit.style.top = '52%';
+        el.appendChild(bit);
+        setTimeout(() => bit.remove(), 2200);
+    }
+}
+
 async function giftStage() {
     const el = await makeStage('q-clear q-gift', `
         <button class="q-box" type="button" aria-label="打开">
@@ -526,6 +628,7 @@ async function giftStage() {
     `);
 
     const box = el.querySelector('.q-box');
+    const hasLib = typeof window.confetti === 'function' && typeof window.confetti.create === 'function';
 
     await new Promise((resolve) => {
         let opened = false;
@@ -534,17 +637,13 @@ async function giftStage() {
             opened = true;
             box.classList.add('q-burst');
 
-            for (let i = 0; i < 26; i++) {
-                const bit = document.createElement('img');
-                bit.className = 'q-confetti';
-                bit.src = art(i % 3 === 0 ? '2b50' : i % 3 === 1 ? '1f36c' : '1f514');
-                bit.style.setProperty('--ax', `${(Math.random() - 0.5) * 620}px`);
-                bit.style.setProperty('--ay', `${-180 - Math.random() * 420}px`);
-                bit.style.setProperty('--rt', `${(Math.random() - 0.5) * 720}deg`);
-                bit.style.left = '50%';
-                bit.style.top = '52%';
-                el.appendChild(bit);
-                setTimeout(() => bit.remove(), 2200);
+            if (!hasLib) {
+                fallbackBits(el);
+            } else {
+                // 三发：中间炸开、两侧斜喷 —— 物理全是库自带的
+                confetti({ ...GIFT_CONFETTI, particleCount: 80, spread: 360, startVelocity: 33, origin: { x: 0.5, y: 0.5 } });
+                confetti({ ...GIFT_CONFETTI, particleCount: 45, angle: 58, spread: 72, startVelocity: 46, origin: { x: 0.02, y: 0.72 } });
+                confetti({ ...GIFT_CONFETTI, particleCount: 45, angle: 122, spread: 72, startVelocity: 46, origin: { x: 0.98, y: 0.72 } });
             }
 
             setTimeout(resolve, 1800);
@@ -605,6 +704,8 @@ async function run() {
 
 export function startQuest() {
     preloadHands();
+    // 许愿字要用马善政那套字体，提前拉进缓存，别等许愿那一关再站在那儿转圈
+    fetch(WISH_FONT).catch(() => {});
     run();
 }
 

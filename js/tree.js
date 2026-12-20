@@ -6,12 +6,43 @@
  * 这是中低端设备能跑满帧的关键。
  */
 import * as THREE from 'three';
+// anime.js v4（MIT）只用来做「最后一瓢」那下弹性收尾
+import { animate } from '../assets/vendor/anime.esm.js';
 import { CONFIG } from './config.js';
 import { mainGroup, camera, clock } from './scene.js';
 import { Particle, particleSystem, registerInstancedMesh } from './particle.js';
 import { createCaneTexture } from './utils.js';
 
 let star = null;
+
+/**
+ * 生长裁剪面（three 自带的 clippingPlanes）。
+ *
+ * 法线朝下，所以只有 `y < constant` 的部分会被保留 —— 把 constant
+ * 从树根一路推上去，树就是「从下往上长」而不是整体放大了。
+ * 不在第 4 关时把 constant 放到很高，等于没有裁剪。
+ */
+export const GROW_CLIP = new THREE.Plane(new THREE.Vector3(0, -1, 0), 999);
+const CLIP_PLANES = [GROW_CLIP];
+export const TREE_BOTTOM = -CONFIG.particles.treeHeight / 2;
+// 树顶那颗星的中心在 treeHeight/2 + 1.2，外接半径 1.5，留足余量再收尾
+export const TREE_TOP = CONFIG.particles.treeHeight / 2 + 3.2;
+
+/** 把裁剪面挪到某个高度；只是赋值，不做动画。 */
+export function setGrowClip(y) {
+    GROW_CLIP.constant = y;
+}
+
+/** 裁剪面动画到某个高度（elastic 用于最后一瓢）。 */
+export function growTo(y, duration = 520, elastic = false) {
+    const state = { y: GROW_CLIP.constant };
+    animate(state, {
+        y,
+        duration,
+        ease: elastic ? 'outElastic(1, .45)' : 'outCubic',
+        onUpdate: () => { GROW_CLIP.constant = state.y; },
+    });
+}
 
 export function createTree() {
     const caneCurve = new THREE.CatmullRomCurve3([
@@ -46,6 +77,9 @@ export function createTree() {
         }),
         cane: new THREE.MeshStandardMaterial({ map: createCaneTexture(), roughness: 0.4 }),
     };
+
+    // 生长裁剪：树身每一块都跟着同一个平面走，长得才整齐
+    Object.values(mat).forEach((m) => { m.clippingPlanes = CLIP_PLANES; });
 
     // 每种装饰物的出现权重，加起来是 1
     const kinds = [
@@ -145,6 +179,7 @@ function createStar() {
         color: 0xffdd88,
         emissive: 0xffaa00, emissiveIntensity: 1.0,
         metalness: 1.0, roughness: 0,
+        clippingPlanes: CLIP_PLANES,
     });
 
     const star = new THREE.Mesh(geometry, material);

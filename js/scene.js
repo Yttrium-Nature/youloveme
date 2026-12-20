@@ -10,6 +10,10 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+// 辉光换成 pmndrs/postprocessing（Zlib，见 assets/vendor）：
+// 它自带 mipmap 模糊的 BloomEffect，边缘比 addons 里那版干净得多。
+// 万一这份 vendor 挂掉，下面的 catch 会退回原来的 UnrealBloomPass。
+import { EffectComposer as PEEffectComposer, RenderPass as PERenderPass, EffectPass, BloomEffect, BlendFunction } from 'postprocessing';
 
 import { CONFIG, STATE } from './config.js';
 
@@ -17,6 +21,8 @@ export let scene;
 export let camera;
 export let renderer;
 export let composer;
+/** pmndrs/postprocessing 的 BloomEffect；第 6 关点灯时把 intensity 抬上去。 */
+export let postBloom = null;
 export let controls;
 /** 整棵树（装饰物 + 金尘 + 照片）都挂在这个 group 上，方便整体旋转。 */
 export let mainGroup;
@@ -38,6 +44,8 @@ export function initScene() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, CONFIG.render.pixelRatio));
     renderer.toneMapping = THREE.ReinhardToneMapping;
     renderer.toneMappingExposure = 2.2;
+    // 第 4 关「从下往上长」用 three 自带的裁剪面，要打开局部裁剪
+    renderer.localClippingEnabled = true;
     container.appendChild(renderer.domElement);
 
     mainGroup = new THREE.Group();
@@ -104,6 +112,27 @@ function setupPostProcessing() {
     // Bloom 在所有档位都保留：这套「香槟金辉光」是项目的整个视觉基调，
     // 关掉之后画面会立刻发灰发平。它的开销主要跟分辨率走，
     // 所以低配档是靠降 pixelRatio 和粒子数来省，而不是砍掉辉光。
+    try {
+        composer = new PEEffectComposer(renderer, { frameBufferType: THREE.HalfFloatType });
+
+        const bloom = new BloomEffect({
+            blendFunction: BlendFunction.ADD,
+            luminanceThreshold: 0.55,
+            luminanceSmoothing: 0.22,
+            intensity: 0.72,
+            mipmapBlur: true,
+            levels: 7,
+            radius: 0.8,
+        });
+
+        composer.addPass(new PERenderPass(scene, camera));
+        composer.addPass(new EffectPass(camera, bloom));
+        postBloom = bloom;
+        return;
+    } catch (err) {
+        console.warn('[scene] postprocessing 不可用，退回 three 自带辉光', err);
+    }
+
     const bloomPass = new UnrealBloomPass(
         new THREE.Vector2(window.innerWidth, window.innerHeight),
         1.5, 0.4, 0.85

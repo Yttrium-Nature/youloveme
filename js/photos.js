@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { mainGroup } from './scene.js';
+import { GROW_CLIP } from './tree.js';
 import { Particle, particleSystem } from './particle.js';
 import { createPlaceholderTexture } from './utils.js';
 
@@ -23,6 +24,7 @@ const FRAME_MAT = new THREE.MeshStandardMaterial({
     color: CONFIG.colors.champagneGold,
     metalness: 1.0,
     roughness: 0.1,
+    clippingPlanes: [GROW_CLIP],
 });
 
 let layoutQueued = false;
@@ -140,7 +142,7 @@ export function addPhotoToScene(texture) {
 
     const photo = new THREE.Mesh(
         new THREE.PlaneGeometry(width, height),
-        new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide, clippingPlanes: [GROW_CLIP] })
     );
     photo.position.z = 0.04;
 
@@ -186,6 +188,49 @@ export function updatePhotoLayout() {
 
         p.posTree.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
     });
+}
+
+/* ---------------- 挂饰：复用照片这套 3D 挂载支路 ---------------- */
+
+const ornamentGroup = new THREE.Group();
+
+/**
+ * 把一个挂饰真的挂到树上。
+ *
+ * 走的就是照片那套：Group 进 mainGroup、Particle 用 billboard 朝镜头、
+ * 树怎么转它跟着转 —— 不再是浮在网页上的一层图。
+ *
+ * @param {THREE.Texture} texture Twemoji 贴图
+ * @param {THREE.Vector3} pos     树面上的世界坐标（相对 mainGroup）
+ */
+export function addOrnamentToScene(texture, pos) {
+    if (!ornamentGroup.parent) mainGroup.add(ornamentGroup);
+
+    const size = 2.2;
+    const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(size, size),
+        new THREE.MeshBasicMaterial({
+            map: texture,
+            // 稍微压一点亮度，不然 Twemoji 的黄铃铛在 Bloom 里会烧成一团白光
+            color: 0xd9d9d9,
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            clippingPlanes: [GROW_CLIP],
+        })
+    );
+
+    const group = new THREE.Group();
+    group.add(plane);
+    group.position.copy(pos);
+    ornamentGroup.add(group);
+
+    const p = new Particle(group, 'ORNAMENT');
+    p.posTree.copy(pos);
+    p.posScatter.copy(pos);
+    particleSystem.push(p);
+
+    return group;
 }
 
 export function handleImageUpload(event) {

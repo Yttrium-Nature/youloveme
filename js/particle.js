@@ -48,7 +48,7 @@ export class Particle {
         this.posScatter = new THREE.Vector3();
         this.baseScale = mesh.scale.x;
 
-        const speedMult = type === 'PHOTO' ? 0.3 : 2.0;
+        const speedMult = (type === 'PHOTO' || type === 'ORNAMENT') ? 0.3 : 2.0;
         this.spinSpeed = new THREE.Vector3(
             (Math.random() - 0.5) * speedMult,
             (Math.random() - 0.5) * speedMult,
@@ -61,8 +61,8 @@ export class Particle {
     calculatePositions() {
         this.randomizeScatterPosition(this.isDust ? 12 : 8, this.isDust ? 20 : 12);
 
-        if (this.type === 'PHOTO') {
-            // 照片的树形位置由 photos.js 的 updatePhotoLayout() 统一排布
+        if (this.type === 'PHOTO' || this.type === 'ORNAMENT') {
+            // 照片和挂饰的树形位置由外面（photos.js）单独排布
             this.posTree.set(0, 0, 0);
             return;
         }
@@ -111,7 +111,7 @@ export class Particle {
             this.mesh.rotation.y += this.spinSpeed.y * dt;
             this.mesh.rotation.z += this.spinSpeed.z * dt;
         } else if (mode === 'TREE') {
-            if (this.type === 'PHOTO') {
+            if (this.type === 'PHOTO' || this.type === 'ORNAMENT') {
                 this.mesh.lookAt(0, this.mesh.position.y, 0);
                 this.mesh.rotateY(Math.PI);
             } else {
@@ -122,7 +122,7 @@ export class Particle {
             }
         }
 
-        if (isFocused || this.type === 'PHOTO') this.mesh.lookAt(camera.position);
+        if (isFocused || this.type === 'PHOTO' || this.type === 'ORNAMENT') this.mesh.lookAt(camera.position);
 
         this.mesh.scale.lerp(_tmpScale.setScalar(this.targetScale(mode, isFocused)), damp(4, dt));
 
