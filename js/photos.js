@@ -206,13 +206,16 @@ const ornamentGroup = new THREE.Group();
 export function addOrnamentToScene(texture, pos) {
     if (!ornamentGroup.parent) mainGroup.add(ornamentGroup);
 
-    const size = 2.2;
+    const size = 2.25;
     const plane = new THREE.Mesh(
         new THREE.PlaneGeometry(size, size),
         new THREE.MeshBasicMaterial({
             map: texture,
-            // 稍微压一点亮度，不然 Twemoji 的黄铃铛在 Bloom 里会烧成一团白光
-            color: 0xd9d9d9,
+            // 场景用的是 Reinhard + exposure 2.2，再叠一层 Bloom：走正常色调映射的
+            // 东西会被压成灰粉色的糊块。挂饰要「一眼认得出是礼物盒还是铃铛」，
+            // 所以关掉 toneMapped，让 SVG 本身的颜色原样出来。
+            color: 0xffffff,
+            toneMapped: false,
             transparent: true,
             depthWrite: false,
             side: THREE.DoubleSide,

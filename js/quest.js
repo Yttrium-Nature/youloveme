@@ -329,8 +329,34 @@ async function heartStage() {
 
 /* ---------------- 6. 挂饰 ---------------- */
 
-/** Twemoji 的 SVG 只有 36px，直接当纹理会糊；先画成 256px 位图。 */
-function twemojiTexture(name, size = 256) {
+/**
+ * 十个挂饰都用 Twemoji（15.1.0，图形 CC BY 4.0，仓库里本来就用它）。
+ * 选它是因为同一套画风、没有黑描边，46px 的小尺寸下每件都还认得出是什么；
+ * 单色剪影那一类挂在发光的树上会糊成一团浅灰。
+ */
+const ORNAMENTS = [
+    '1f381',   // 礼物盒
+    '1f514',   // 铃铛
+    '1f36c',   // 拐杖糖
+    '1f384',   // 圣诞树
+    '2b50',    // 星星
+    '2603',    // 雪人
+    '2744',    // 雪花
+    '1f36a',   // 曲奇
+    '1f385',   // 圣诞老人
+    '1f56f',   // 蜡烛
+];
+const ornSrc = (n) => `./assets/twemoji/${n}.svg`;
+
+/**
+ * 挂饰往树身外面推多远。树是一层球壳，珠子本身凸出锥面半个球径，
+ * 挂饰贴太近会被珠子挡住、只能从缝里透出来（看着像褪色的残影）。
+ * 推 0.95 刚好浮在珠子前面，又不会飘出轮廓。
+ */
+const ORN_OUT = 0.95;
+
+/** 把矢量图先画成 256px 位图再当纹理：纹理要位图，直接塞 SVG 会按 16×16 采样。 */
+function iconTexture(url, size = 256) {
     return new Promise((resolve) => {
         const img = new Image();
         img.onload = () => {
@@ -344,15 +370,14 @@ function twemojiTexture(name, size = 256) {
             resolve(tex);
         };
         img.onerror = () => resolve(null);
-        img.src = art(name);
+        img.src = url;
     });
 }
 
 async function ornamentStage() {
-    const items = ['1f514', '1f36c', '1f381'];
     const el = await makeStage('q-clear q-orn', `
         <div class="q-tray">
-            ${items.map((n) => `<img class="q-orn-item" src="${art(n)}" data-n="${n}" alt="">`).join('')}
+            ${ORNAMENTS.map((n) => `<img class="q-orn-item" src="${ornSrc(n)}" data-src="${ornSrc(n)}" alt="">`).join('')}
         </div>
     `);
 
@@ -366,15 +391,21 @@ async function ornamentStage() {
     ]);
     const { camera, mainGroup } = scene;
 
-    // 一颗看不见的锥体，尺寸就是树身：拖到哪里，就用它接住落点
+    // 一颗看不见的锥体，尺寸就是树身：拖到哪里，就用它接住落点。
+    // 半径比树身放大 18%：视觉上的树是一层球壳，比数学锥面要宽一圈，
+    // 按实际尺寸做代理的话，拖到可见轮廓边缘那一圈会判「没打到树」白拖一次。
     const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(CONFIG.particles.treeRadius, CONFIG.particles.treeHeight, 32),
+        new THREE.ConeGeometry(CONFIG.particles.treeRadius * 1.18, CONFIG.particles.treeHeight * 1.02, 32),
         new THREE.MeshBasicMaterial({ visible: false })
     );
     mainGroup.add(cone);
 
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
+
+    const halfH = CONFIG.particles.treeHeight / 2;
+    const full = CONFIG.particles.treeHeight;
+    const rBase = CONFIG.particles.treeRadius;
 
     /** 把屏幕坐标打到树面上，返回 mainGroup 的局部坐标；没打到树就返回 null。 */
     const hitTree = (x, y) => {
@@ -385,9 +416,49 @@ async function ornamentStage() {
         if (!hit) return null;
 
         const local = mainGroup.worldToLocal(hit.point.clone());
-        const out = new THREE.Vector3(local.x, 0, local.z);
-        if (out.lengthSq() < 1e-4) out.set(0, 0, 1);
-        return local.add(out.normalize().multiplyScalar(0.5));
+
+        // 落点收进树身里一点：拖到轮廓最外边时，射线打到的正是锥体的边缘，
+        // 直接挂上去挂饰会半个飘在空中。这里把高度夹在树身范围内、半径压到 88%，
+        // 再沿径向往外推 0.45，让它刚好浮在装饰物外面。
+        local.y = Math.max(-halfH + 2.6, Math.min(halfH - 2.2, local.y));
+        const h = (local.y + halfH) / full;              // 0 在树根，1 在树尖
+        const rMax = Math.max(rBase * (1 - h), 0.8) * 0.88;
+
+        let rx = local.x;
+        let rz = local.z;
+        let r = Math.hypot(rx, rz);
+        if (r < 1e-4) { rx = 0; rz = 1; r = 1; }
+        const k = (rMax + ORN_OUT) / r;
+        local.x = rx * k;
+        local.z = rz * k;
+        return local;
+    };
+
+    // 已经在树上的位置。同一点连续挂两件会叠成一坨，这里让后来的一件
+    // 绕树转个角度、往上错半格，直到不再和已有的挤在一起。
+    const hung = [];
+    const spreadOut = (pos) => {
+        for (let i = 0; i < 12; i++) {
+            const clash = hung.some((q) => q.distanceToSquared(pos) < 3.6 * 3.6);
+            if (!clash) break;
+            const a = 0.34;
+            const cos = Math.cos(a);
+            const sin = Math.sin(a);
+            const x = pos.x * cos - pos.z * sin;
+            const z = pos.x * sin + pos.z * cos;
+            pos.x = x;
+            pos.z = z;
+            pos.y = Math.min(pos.y + 0.45, halfH - 2.2);
+            const h = (pos.y + halfH) / full;
+            const rMax = Math.max(rBase * (1 - h), 0.8) * 0.88 + ORN_OUT;
+            const r = Math.hypot(pos.x, pos.z) || 1;
+            if (r > rMax) {
+                pos.x *= rMax / r;
+                pos.z *= rMax / r;
+            }
+        }
+        hung.push(pos.clone());
+        return pos;
     };
     // 调试用：控制台里可以 __ornHit(x, y) 看某个屏幕点打没打到树上
     window.__ornHit = hitTree;
@@ -422,14 +493,15 @@ async function ornamentStage() {
                 const pos = hitTree(e.clientX, e.clientY);
                 if (pos) {
                     // 真的挂到树上：这一件交给 3D，托盘里那一件就撤掉
-                    twemojiTexture(item.dataset.n).then((tex) => {
-                        if (tex) photos.addOrnamentToScene(tex, pos);
+                    const spot = spreadOut(pos);
+                    iconTexture(item.dataset.src).then((tex) => {
+                        if (tex) photos.addOrnamentToScene(tex, spot);
                     });
                     item.classList.add('q-hung');
                     item.remove();
 
                     placed += 1;
-                    if (placed >= items.length) {
+                    if (placed >= ORNAMENTS.length) {
                         tray.classList.add('q-tray-done');
                         setTimeout(() => {
                             tray.style.display = 'none';
@@ -645,7 +717,7 @@ function fallbackBits(el) {
 async function giftStage() {
     const el = await makeStage('q-clear q-gift', `
         <button class="q-box" type="button" aria-label="打开">
-            <img src="${art('1f381')}" alt="">
+            <img src="./assets/twemoji/1f381.svg" alt="">
         </button>
     `);
 

@@ -748,15 +748,18 @@ body.stage-ready #sign { opacity: 1; }
 .q-tray {
     position: absolute;
     left: 50%;
-    bottom: 6vh;
+    bottom: 5vh;
     transform: translateX(-50%);
     display: flex;
-    gap: 26px;
-    padding: 14px 26px;
-    border-radius: 999px;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 18px 22px;
+    width: min(88vw, 760px);
+    padding: 16px 24px;
+    border-radius: 28px;
     background: rgba(6, 11, 22, .5);
     border: 1px solid rgba(255, 255, 255, .1);
-    transition: opacity .5s ease, transform .5s ease;
     transition: opacity .5s ease;
 }
 .q-tray.q-tray-done {
@@ -765,11 +768,12 @@ body.stage-ready #sign { opacity: 1; }
     transform: translateX(-50%) translateY(14px);
 }
 .q-orn-item {
-    width: 56px;
-    height: 56px;
+    width: 52px;
+    height: 52px;
     cursor: grab;
     touch-action: none;
     transition: transform .18s ease, opacity .3s ease;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45));
 }
 .q-orn-item:hover { transform: scale(1.12); }
 .q-orn-item.q-dragging {
@@ -853,10 +857,10 @@ body.stage-ready #sign { opacity: 1; }
     animation: boxBreath 2.5s ease-in-out infinite;
 }
 .q-box img {
-    width: 132px;
-    height: 132px;
+    width: 168px;
+    height: 168px;
     display: block;
-    filter: drop-shadow(0 14px 32px rgba(255, 190, 120, .32));
+    filter: drop-shadow(0 14px 34px rgba(255, 190, 120, .45)) drop-shadow(0 0 22px rgba(255, 214, 140, .35));
 }
 @keyframes boxBreath {
     0%, 100% { transform: translateY(0) rotate(0deg); }
@@ -973,4 +977,17 @@ body.stage-ready #sign { opacity: 1; }
 .sound-btn:hover { opacity: .95; transform: scale(1.08); }
 .sound-btn.sound-off { opacity: .3; }
 .sound-btn.sound-off img { filter: none; }
+
+/* ---- 小屏：十件挂饰要排得下 ---- */
+@media (max-width: 720px) {
+    .q-tray {
+        width: 92vw;
+        gap: 12px 14px;
+        padding: 12px 14px;
+        border-radius: 22px;
+        bottom: 3.4vh;
+    }
+    .q-orn-item { width: 40px; height: 40px; }
+    .q-box img { width: 128px; height: 128px; }
+}
 
